@@ -153,6 +153,17 @@ python benchmarks\project.py --project A:\project     :: your own project
 
 ## Install
 
+**One command, nothing else:**
+
+```bat
+try.cmd C:\path\to\Godot_v4.7.2-stable_win64_console.exe
+```
+
+Clones the official *Squash the Creeps* demo, installs the daemon, imports it once, starts it, checks
+the wiring and prints your MCP entry. Then open that folder in your editor.
+
+**Into your own project:**
+
 ```bat
 install.cmd C:\path\to\YourGame
 run.cmd C:\path\to\YourGame C:\path\to\Godot_v4.7.2-stable_win64.exe
