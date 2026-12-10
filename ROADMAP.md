@@ -69,7 +69,7 @@ Priority order. Each item is sized so it can land in one sitting.
 - [ ] Stripped build profile: target < 40 MB, < 200 ms boot (current 65 MB / 356 ms)
 
 ### Safety
-- [x] Fuzz the JSON-RPC surface (deterministic cases; random fuzzing still open)
+- [x] Deterministic malformed-input cases (garbage JSON, truncated frames, oversized lines)
 - [ ] Rate limit per connection
 - [ ] Audit log of every mutating call
 - [ ] Opt-in `--read-only` that refuses all writes and runs

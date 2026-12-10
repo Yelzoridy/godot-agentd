@@ -31,6 +31,9 @@ func _initialize() -> void:
 	_project = ProjectSettings.globalize_path("res://").trim_suffix("/")
 	_godot = OS.get_executable_path()
 	_token = _make_token()
+	# A previous run may have died before deleting its scan probe.
+	if FileAccess.file_exists("res://agentd/_scan.gd"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("res://agentd/_scan.gd"))
 	var err: int = _server.listen(PORT, BIND)
 	if err != OK:
 		print("AGENTD_FAIL listen=%d" % err)
@@ -569,6 +572,11 @@ func _check_scan(files: Array) -> Dictionary:
 				seen[key] = true
 				failures.append({"file": file, "error": pending, "at": ref})
 			pending = ""
+	# A message with no file attribution must never be silently dropped: dropping it would turn a
+	# real error into a clean result. Report it as unattributed instead.
+	if pending != "":
+		failures.append({"file": "", "error": pending, "at": "",
+				"note": "error without a file attribution"})
 	return {"ok": failures.is_empty(), "mode": "scan", "checked": files.size(),
 		"failed": failures.size(), "failures": failures.slice(0, 10)}
 

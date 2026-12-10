@@ -32,6 +32,16 @@ Scope | one project (`res://` fixed at launch) |
 4. **Review what your agent asks for.** `run` executes your game; if you imported untrusted assets
    or GDExtensions, that is what runs.
 
+## Known weaknesses
+
+- The token is printed to **stdout** on the `AGENTD_READY` line. If you pipe daemon output into a
+  CI log or a shared transcript, that log contains the token.
+- Token comparison is a plain string compare, not constant-time. Only meaningful on loopback.
+- `check` writes a temporary probe to `res://agentd/_scan.gd` and deletes it afterwards. A crash
+  can leave it behind; it is cleaned on next start.
+- No lock file: if a human edits the same scene in the editor while the daemon saves, the last
+  writer wins.
+
 ## Turning auth off
 
 `AGENTD_NO_TOKEN=1` disables the token. Do this only for throwaway projects, and only when nothing

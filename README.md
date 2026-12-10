@@ -22,13 +22,13 @@ three scripts and a persisted signal connection - built from an **empty** `Node3
 runs 240 frames, asserts the player **falls and lands**, and asserts the **official Godot binary**
 loads the result.
 
-**46/46 checks pass** - `daemon/test_agentd.py` 16, `mcp/test_mcp.py` 11,
-`daemon/test_robustness.py` 19 (malformed input, path escapes, oversized lines, concurrency).
-Plus a 7-step example that builds and plays a whole game.
+**53/53 checks pass**: `daemon/test_agentd.py` 16, `mcp/test_mcp.py` 11,
+`daemon/test_robustness.py` 19, `examples/build_game.py` 7.
 
 ## Install
 
-Needs Godot 4.2+ and Python 3.9+.
+Tested on **Godot 4.7.2** and **Python 3.13** on Windows 11. Other Godot versions and
+platforms are untested - see [Limits](#limits).
 
 ```bat
 install.cmd C:\path\to\YourGame
@@ -56,7 +56,9 @@ The bridge is **stdlib only** - nothing to install.
 ```
 
 Exposes `godot_ping`, `godot_describe`, `godot_query`, `godot_edit`, `godot_check`, `godot_run`,
-`godot_tx`. Works with Claude, Copilot, Cline, Cursor or anything that speaks MCP.
+`godot_tx`. Any client that speaks MCP over stdio should work. It is verified against a **reference client**
+in `mcp/test_mcp.py`, not yet against Claude, Copilot, Cline or Cursor specifically - see
+[Limits](#limits).
 
 ## The six verbs
 
@@ -109,6 +111,21 @@ PASS
 The only files written by hand are three ten-line scripts - which is what a real agent does with
 its own file tools. Every node, shape, mesh, group, script attachment and signal connection comes
 from the daemon.
+
+## Limits
+
+What has *not* been proven, so you can calibrate the claims above:
+
+| Claim you might assume | Reality |
+|---|---|
+| Works with a small local model | **Untested.** No measurement of 4B/7B tool-selection against these verbs. |
+| Token savings | **Estimated** from character counts, not measured with a tokenizer. |
+| Cross-platform | **Windows only.** The daemon is GDScript and should be portable; unproven. |
+| Long-running stability | **Untested** beyond a few minutes per session. |
+| Works in named MCP apps | Tested against a reference client only. |
+| Godot 4.2-4.6 | **Untested.** Only 4.7.2 has been run. |
+| Concurrent edits with a human in the editor | **Unsupported.** One writer at a time; there is no lock. |
+| Deep hierarchies | `check`/scan stop at depth 8. |
 
 ## Security
 
