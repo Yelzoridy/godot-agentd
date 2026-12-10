@@ -120,6 +120,28 @@ and asserts the outcome.
 1,089 nodes from 424 ops in **350 ms**, and the game plays itself to a 12/12 score with the player
 on the floor and every crate resting at a sane height.
 
+## Your own project
+
+`benchmarks/project.py --project <path>` measures whatever project you point it at, as long as
+`install.cmd` has been run there. This run is a 12-node scene with **Terrain3D 1.1.0, Voxel Tools 1.7
+and Effekseer 1.80.7** loaded (340 MB of GDExtensions), Jolt Physics and navmesh enabled:
+
+| Measurement | Value |
+|---|---|
+Engine boot, this project | 1,260 ms |
+Daemon start to first answer | 1,250 ms |
+`describe` (12 nodes) | 6 ms |
+`query` Node3D | 7 ms |
+`check` all scripts | 1,188 ms |
+`run` 120 frames + physics | 1,188 ms |
+
+- Per-call process: ~1,260 ms. Warm `describe`: 6 ms. **210x.**
+- Startup is repaid after **one call**, not three.
+- `check` and `run` are 0.94x a boot - they start the engine, so they cannot be cheaper than one.
+
+The extensions add roughly 120 ms to boot over a plain demo (~1,130 ms), which makes the per-call win
+larger, not smaller.
+
 ## What these numbers do and do not say
 
 - **Do:** structural reads and edits are ~24x cheaper per call against a warm daemon, and the
@@ -141,6 +163,7 @@ python benchmarks\compare.py --repeats 5                    :: per-call table
 python benchmarks\template\bench.py --frames 600            :: official demos
 python benchmarks\template\feature.py --frames 300          :: feature, three ways
 python benchmarks\game\bench.py --tiers 27,125,343          :: arena, all tiers
+python benchmarks\project.py --project A:\project           :: your own project
 ```
 
 `compare.py` writes `%TEMP%\agentd_bench\results.json`; the other two write their own `results.json`

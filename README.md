@@ -21,19 +21,22 @@ Median of 3-5 repeats, Windows 11, Godot 4.7.2, headless. Method, caveats and re
 
 ### How efficient is it
 
-One startup of **524 ms**, then **7-100 ms per call**. The thing it replaces costs **165 ms on a toy
-project** and **~1,150 ms on a real game**, because that cost is mostly the project booting.
+One startup, then **6–100 ms per call**. The thing it replaces costs **165 ms on a toy project**,
+**~1,150 ms on a real game**, and **~1,260 ms once 3D extensions are loaded** - because that cost is
+mostly the project booting.
 
-| | Toy project | Real demo |
-|---|---|---|
-Cost per call, spawning a process | 165 ms | ~1,150 ms |
-Cost per call, warm agentd | 7 ms | 18-97 ms |
-Pays for its startup after | ~3 calls | ~1 call |
+| | Toy project | Real demo | Heavy project* |
+|---|---|---|---|
+Cost per call, spawning a process | 165 ms | ~1,150 ms | ~1,260 ms |
+Cost per call, warm agentd | 7 ms | 18–97 ms | 6–7 ms |
+Pays for its startup after | ~3 calls | ~1 call | ~1 call |
+
+\* 12 nodes with Terrain3D + Voxel Tools + Effekseer loaded (340 MB of GDExtensions).
 
 It is *not* efficient everywhere:
 
 - `run` is **1.0x** - it launches the game either way.
-- `check` costs ~1.1 s in absolute terms (one process for the whole project). It beats per-file
+- `check` costs ~1.1–1.2 s in absolute terms (one process for the whole project). It beats per-file
   `--check-only` by 4x on a 4-script demo and ~10x on a 10-script one, but it is not instant.
 - For one or two calls, the command line is faster than starting a daemon.
 
@@ -120,12 +123,32 @@ built from ops alone, then played headless and asserted.
 **1,089 nodes from 424 ops in 350 ms**, and the game plays itself to a full score with the player on
 the floor and every crate resting at a sane height.
 
+### Your own project
+
+Measured on a 12-node project with Terrain3D, Voxel Tools and Effekseer loaded (340 MB of
+GDExtensions), Jolt and navmesh enabled:
+
+| Measurement | Value |
+|---|---|
+Engine boot, this project | 1,260 ms |
+Daemon start | 1,250 ms |
+`describe` (12 nodes) | **6 ms** |
+`query` | **7 ms** |
+`check` all scripts | 1,188 ms |
+`run` 120 frames + physics | 1,188 ms |
+
+Per-call process costs ~1,260 ms; warm `describe` is 6 ms, so **210x**, and the startup is repaid
+after **one call**. `check` and `run` stay at about one boot - that is the floor for anything that
+has to start the engine.
+
 ```bat
 set GODOT_EXE=C:\path\to\Godot_v4.7.2-stable_win64_console.exe
 python benchmarks\compare.py --repeats 5              :: per-call table
 python benchmarks\template\bench.py --frames 600      :: official demos
 python benchmarks\template\feature.py                 :: feature, three ways
+python benchmarks\template\task.py                    :: one task through the MCP bridge
 python benchmarks\game\bench.py --tiers 27,125,343    :: arena, all tiers
+python benchmarks\project.py --project A:\project     :: your own project
 ```
 
 ## Install
