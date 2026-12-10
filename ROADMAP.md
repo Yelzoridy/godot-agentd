@@ -126,6 +126,10 @@ Named MCP applications | not tested against Claude, Copilot, Cline, Cursor or Ze
   per-call speed-up is ~24x, not 200x, and `run` is 1.0x because it spawns a process either way.
 - `--quit-after 0` does not mean "exit immediately"; it never exits. Boot is measured with
   `--quit-after 2`.
+- A second correction: per-call cost is mostly **project boot time**, so the 165 ms baseline only
+  held for the tiny synthetic project. On the official demos boot is ~1,130 ms and per-file
+  `--check-only` is ~1,134 ms, which makes the daemon's advantage *larger*, not smaller - but the
+  absolute `check` figure is ~1.09 s, not the 164 ms previously recorded.
 
 ## The one that matters most
 

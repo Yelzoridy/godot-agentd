@@ -21,20 +21,30 @@ Median of 3-5 repeats, Windows 11, Godot 4.7.2, headless. Method, caveats and re
 
 ### How efficient is it
 
-One startup of **524 ms**, then about **7 ms per call** instead of **165 ms**. It pays for itself
-after roughly **three calls**; a 20-call session saves about 2.6 s.
+One startup of **524 ms**, then **7-100 ms per call**. The thing it replaces costs **165 ms on a toy
+project** and **~1,150 ms on a real game**, because that cost is mostly the project booting.
+
+| | Toy project | Real demo |
+|---|---|---|
+Cost per call, spawning a process | 165 ms | ~1,150 ms |
+Cost per call, warm agentd | 7 ms | 18-97 ms |
+Pays for its startup after | ~3 calls | ~1 call |
 
 It is *not* efficient everywhere:
 
 - `run` is **1.0x** - it launches the game either way.
-- `check` is only **3x**, because that work is mostly the engine starting.
+- `check` costs ~1.1 s in absolute terms (one process for the whole project). It beats per-file
+  `--check-only` by 4x on a 4-script demo and ~10x on a 10-script one, but it is not instant.
 - For one or two calls, the command line is faster than starting a daemon.
 
 What it costs to be that fast: one Godot process stays open holding your project, **one project at
 a time**, and `run` freezes the session while the game plays. Time is the only thing measured here;
 memory and idle CPU are not.
 
-### Per call, same work both ways
+### Per call, on a small synthetic project
+
+19-node scene, 3 one-line scripts. Useful for isolating overhead, **not** representative of a real
+game - see the demo table below for that.
 
 | Operation | Process per call | Warm agentd | Speed-up |
 |---|---|---|---|
@@ -47,18 +57,26 @@ memory and idle CPU are not.
 19 nodes, one process each | 3,190 ms | 21 ms | **155x** |
 8-step mixed session | 1,655 ms | 415 ms | **4x** |
 
-Warm engine boot 170 ms, so 165 ms per call is mostly startup - that is the cost the daemon removes.
+Warm engine boot here is 170 ms, so 165 ms per call is almost entirely startup - that is the cost
+the daemon removes.
 
 ### Real projects: official Godot demos
 
-MIT, pinned to tag `4.7-6ad6167`, downloaded at benchmark time. 600 frames each.
+MIT, pinned to tag `4.7-6ad6167`, downloaded at benchmark time. 300 frames each, after a one-time
+import. Notice the boot cost: these projects take **~1,130 ms** just to start, which is why the
+per-call process column is what it is.
 
-| Demo | Nodes | Scripts | describe | check | run via agentd | one-shot process | edit + `save_as` |
+| Demo | Nodes | Scripts | describe | check (all scripts) | run via agentd | one-shot process | edit + `save_as` |
 |---|---|---|---|---|---|---|---|
-`3d/squash_the_creeps` | 37 | 4 | 18 ms | 164 ms | 440 ms | 451 ms | 18 ms |
-`3d/platformer` | 626 | 8 | 81 ms | 166 ms | 813 ms | 824 ms | 162 ms |
-`3d/truck_town` | 25 | 5 | 97 ms | 256 ms | 256 ms | 263 ms | 24 ms |
-`2d/platformer` | 489 | 10 | 55 ms | 162 ms | 534 ms | 542 ms | 123 ms |
+`3d/squash_the_creeps` | 37 | 4 | 21 ms | 1,092 ms | 1,276 ms | 1,347 ms | 18 ms |
+`3d/platformer` | 626 | 8 | 77 ms | 1,083 ms | 1,461 ms | 1,537 ms | 163 ms |
+`3d/truck_town` | 25 | 5 | 97 ms | 1,189 ms | 1,197 ms | 1,268 ms | 25 ms |
+`2d/platformer` | 489 | 10 | 59 ms | 1,091 ms | 1,385 ms | 1,369 ms | 119 ms |
+
+Caveat on `check`: per-file `--check-only` on these demos costs **~1,134 ms each**, so checking one
+file is the same price as checking all of them through the daemon. The daemon wins 4x on the 4-script
+demo and ~10x on the 10-script one - not because it is fast in absolute terms, but because the
+alternative pays the boot once per file.
 
 Every demo opens, queries, parses and re-saves; `save_as` adds exactly one node each time.
 

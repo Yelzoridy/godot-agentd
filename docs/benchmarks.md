@@ -30,6 +30,11 @@ First agentd call | 6 ms |
 
 So the daemon pays for itself after **~3 structural calls** (524 ms / 158 ms saved per call).
 
+**Scale matters more than any single number here.** Per-call cost is mostly the project booting, so
+the same comparison on a real project looks different: these demos take ~1,130 ms to boot, which
+makes the per-call process ~1,150 ms against 18-97 ms warm. The table above uses a deliberately tiny
+project; treat its ratios as a lower bound.
+
 ### Where there is no win
 
 `run` is **1.0x**. `run` and `check` execute a child engine process, so they cost the same either
@@ -37,20 +42,29 @@ way - at 343 crates agentd is 5% *slower* (1,558 ms vs 1,483 ms). The daemon's a
 calls that touch the project's structure, not in launching the game. Any claim that `run` gets
 faster through agentd is false.
 
-`check` is only 3x because spawning three `--check-only` processes is already batched by the caller
-in this comparison. Against one process per file it would be 3x per file.
+`check` is 3x here only because the caller batches three files into three processes. On the demos
+the honest number is different again: per-file `--check-only` costs ~1,134 ms each, so one file costs
+the same as checking all of them through the daemon.
+
+Earlier versions of this file reported 164-256 ms for `check` on the demos, measured at 600 frames.
+Those numbers do not reproduce: re-running the same benchmark gives ~1,083-1,189 ms, and a direct
+probe of `check` three times in a row gives 1,087 / 1,093 / 1,092 ms. The corrected figures are used
+below.
 
 ## Real projects: official Godot demos
 
 [godot-demo-projects](https://github.com/godotengine/godot-demo-projects) (MIT), pinned to tag
-`4.7-6ad6167`, downloaded at run time, imported once, then driven through agentd. 600 frames each.
+`4.7-6ad6167`, downloaded at run time, imported once, then driven through agentd. 300 frames each.
 
-| Demo | Nodes | Scripts | describe | query | check | run via agentd | one-shot process | edit + `save_as` |
-|---|---|---|---|---|---|---|---|---|
-`3d/squash_the_creeps` | 37 | 4 | 18 ms | 8 ms | 164 ms | 440 ms | 451 ms | 18 ms |
-`3d/platformer` | 626 | 8 | 81 ms | 13 ms | 166 ms | 813 ms | 824 ms | 162 ms |
-`3d/truck_town` | 25 | 5 | 97 ms | 8 ms | 256 ms | 256 ms | 263 ms | 24 ms |
-`2d/platformer` | 489 | 10 | 55 ms | 5 ms | 162 ms | 534 ms | 542 ms | 123 ms |
+| Demo | Nodes | Scripts | describe | query | check (all scripts) | boot | run via agentd | one-shot process | edit + `save_as` |
+|---|---|---|---|---|---|---|---|---|---|
+`3d/squash_the_creeps` | 37 | 4 | 21 ms | 8 ms | 1,092 ms | ~1,130 ms | 1,276 ms | 1,347 ms | 18 ms |
+`3d/platformer` | 626 | 8 | 77 ms | 13 ms | 1,083 ms | ~1,130 ms | 1,461 ms | 1,537 ms | 163 ms |
+`3d/truck_town` | 25 | 5 | 97 ms | 8 ms | 1,189 ms | ~1,190 ms | 1,197 ms | 1,268 ms | 25 ms |
+`2d/platformer` | 489 | 10 | 59 ms | 5 ms | 1,091 ms | ~1,100 ms | 1,385 ms | 1,369 ms | 119 ms |
+
+Per-file `--check-only` on `3d/squash_the_creeps` measures 1,134 ms, so the daemon turns 4,536 ms of
+checking into 1,092 ms - and turns 11,340 ms of checking on the 10-script 2D project into 1,091 ms.
 
 What this proves beyond speed: the daemon opens, parses, queries and **re-saves** real scenes from
 the official demos - including a 626-node 3D platformer and a 489-node 2D project - with
