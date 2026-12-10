@@ -112,12 +112,15 @@ def main():
         t = time.time()
         r = c.call("edit", {"scene": "res://scenes/main.tscn", "ops": [
             {"op": "instance_node", "parent": ".", "scene": "res://prefabs/crate.tscn",
-             "name": "CrateA"}]})
+             "name": "CrateA", "props": {"position": [2, 0, 0]}}]})
         d = c.call("describe", {"scene": "res://scenes/main.tscn"})
         paths = [n["p"] for n in d.get("nodes", [])]
+        crate = next((n for n in d.get("nodes", []) if n["p"] == "CrateA"), {})
+        pos = crate.get("pos", [0, 0, 0])
         rec("instance_node", r.get("ok") is True and "CrateA/Shape" in paths
-            and "CrateA/Mesh" in paths,
-            {"paths": paths, "err": r.get("failed_at")}, int((time.time() - t) * 1000))
+            and "CrateA/Mesh" in paths and abs(pos[0] - 2) < 0.01,
+            {"paths": paths, "pos": pos, "err": r.get("failed_at")},
+            int((time.time() - t) * 1000))
 
         # An instanced subtree packed once must not be serialised twice, or every reload
         # doubles its children. Paths must stay unique and stable across reads.

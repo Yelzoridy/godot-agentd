@@ -623,6 +623,9 @@ func _apply_op(root: Node, op: Variant) -> Dictionary:
 				return _fail("E_LOAD", "instantiate failed: %s" % iscene)
 			if o.has("name"):
 				inst.name = str(o.get("name", inst.name))
+			var iprops: Dictionary = _set_props(inst, o.get("props", {}))
+			if not iprops.get("ok", false):
+				return iprops
 			iparent.add_child(inst)
 			# default: materialise the subtree so child edits survive a reload.
 			# link=true keeps the reference and leaves the prefab's children alone.
@@ -642,6 +645,9 @@ func _apply_op(root: Node, op: Variant) -> Dictionary:
 			var dup: Node = src.duplicate()
 			if o.has("name"):
 				dup.name = str(o.get("name", dup.name))
+			var dprops: Dictionary = _set_props(dup, o.get("props", {}))
+			if not dprops.get("ok", false):
+				return dprops
 			src.get_parent().add_child(dup)
 			_unlink(dup)
 			dup.owner = root
@@ -982,11 +988,17 @@ func _run(params: Dictionary) -> Dictionary:
 	var code: int = OS.execute(_godot, args, out, true)
 	var errors: Array = []
 	var warnings: Array = []
+	var teardown: Array = []
 	var printed: Array = []
 	for ln in "\n".join(out).split("\n"):
 		var s: String = str(ln).replace("\r", "").strip_edges()
 		if s == "" or s.begins_with("Godot Engine v") or s.begins_with("Vulkan ") \
 				or s.begins_with("OpenGL API") or s.begins_with("Using Device"):
+			continue
+		# Shutdown bookkeeping, not gameplay. Reported separately so a real error stays visible.
+		if s.find("ObjectDB instances were leaked") >= 0 \
+				or s.find("resources still in use at exit") >= 0:
+			teardown.append(s)
 			continue
 		if s.find("ERROR") >= 0:
 			errors.append(s)
@@ -995,7 +1007,8 @@ func _run(params: Dictionary) -> Dictionary:
 		elif printed.size() < 20:
 			printed.append(s)
 	return {"ok": code == 0 and errors.is_empty(), "exit_code": code, "frames": frames,
-		"errors": errors.slice(0, 6), "warnings": warnings.slice(0, 3), "output": printed}
+		"errors": errors.slice(0, 6), "warnings": warnings.slice(0, 3),
+		"teardown": teardown.slice(0, 4), "output": printed}
 
 
 ## Read a text file inside the project. Returned as numbered lines so a caller can page

@@ -14,6 +14,8 @@ what they need.
 - [x] verified the saved scene loads in the editor binary (invariant, in `test_agentd.py`)
 
 ### Ops
+- [x] `instance_node` and `duplicate_node` accept `props`, so a prefab can be positioned as it is
+      placed. Without it every instance landed at the origin - the arena benchmark caught it.
 - [x] `add_node` `set_prop` `remove_node` `rename` `set_script` `add_group`
 - [x] `set_resource` - instantiate any `Resource` and assign it; plain JSON cannot carry one
 - [x] `set_resource` presets: `standard_material` `unshaded_material` `box_shape` `sphere_shape`
@@ -37,6 +39,8 @@ what they need.
 - [x] `check` `mode: exact` for per-file exit codes
 - [x] `run` classifies console output (errors, warnings, prints)
 - [x] `run` `physics: true` returns body positions, velocities, contacts and `is_on_floor`
+- [x] shutdown leaks (`ObjectDB instances were leaked`, `resources still in use at exit`) are
+      reported as `teardown`, not as gameplay errors - real demos leak on exit
 - [x] unattributed parse errors are reported, not silently dropped
 
 ### Query
@@ -62,6 +66,15 @@ what they need.
 - [x] stdlib-only stdio bridge, 9 tools
 - [x] read-only resources: `godot://scene/<path>`, escape-checked
 - [x] prompts: `build_player`, `add_collision`, `fix_errors`
+
+### Benchmarks
+- [x] `benchmarks/compare.py` - same work per-call vs warm, with daemon start and break-even
+- [x] `benchmarks/template/bench.py` - runs the **official Godot demos** (MIT, pinned to
+      `4.7-6ad6167`, downloaded not vendored): 37 / 626 / 25 / 489 node projects open, query,
+      parse and re-save through the daemon
+- [x] `benchmarks/game/bench.py` - "Bench Arena", built entirely from ops, 3 tiers up to
+      1,089 nodes / 424 ops in 350 ms, played headless and asserted to 12/12
+- [x] `docs/benchmarks.md` - the tables, the method, and where there is no win
 
 ### Docs and proof
 - [x] `docs/protocol.md`, `docs/architecture.md`, `docs/cookbook.md`
@@ -98,6 +111,14 @@ Worker thread so `run`/`check` do not block | GDScript has no preemptive threadi
 Deterministic mode / input-log replay | depends on `run` stepping physics in-process, which is the same blocker. |
 Single-file `.exe` for the bridge | needs PyInstaller in the build; the bridge is already stdlib-only, so this is packaging only. |
 Named MCP applications | not tested against Claude, Copilot, Cline, Cursor or Zed. The reference client in `mcp/test_mcp.py` is the only client exercised. |
+
+## Corrected claims
+
+- The old README compared 1.09 s of `agentd` work against 1,418-3,562 ms per-call figures. Those
+  per-call numbers were **cold first-run** measurements. Warm engine boot is 170 ms, so the honest
+  per-call speed-up is ~24x, not 200x, and `run` is 1.0x because it spawns a process either way.
+- `--quit-after 0` does not mean "exit immediately"; it never exits. Boot is measured with
+  `--quit-after 2`.
 
 ## The one that matters most
 

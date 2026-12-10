@@ -15,19 +15,23 @@ writes is unsupported. `check` and `run` block the session while they work.
 
 ## Numbers
 
-| Operation | agentd |
-|---|---|
-Tool call round-trip (20 calls) | 6.9 ms each |
-Same through the MCP bridge (10 calls) | 6.4 ms each |
-`describe`, 20-node scene | 0-6 ms |
-`edit`, 19 ops + save | 12-14 ms |
-`edit`, 38 ops + save | 21-24 ms |
-`check`, whole project, one process | 1.09 s |
-`tx` checkpoint / rollback | 8-35 ms / 35 ms |
-`run`, 240 frames | 1.09-1.19 s |
+Median of 3-5 repeats on Windows 11, Godot 4.7.2, headless. Full method and reproduction steps:
+[`docs/benchmarks.md`](docs/benchmarks.md).
 
-The same work by spawning the engine per call measured **1,418-1,488 ms** for one `--check-only`
-and **3,562 ms** for one full-run startup.
+| Same work, both ways | Spawning a process per call | Warm agentd | Speed-up |
+|---|---|---|---|
+`describe` a 19-node scene | 165 ms | 7 ms | 24x |
+`edit` 1 node + save | 168 ms | 7 ms | 25x |
+`check` 3 scripts | 509 ms | 170 ms | 3x |
+`run` 240 frames | 168 ms | 170 ms | **1.0x** |
+8-step mixed session | 1,655 ms | 415 ms | 4x |
+
+That game you just built: **1,089 nodes from 424 ops in 350 ms**. Real projects work too - the
+official demo `3d/platformer` (626 nodes) opens, queries and re-saves cleanly through the daemon.
+
+Warm engine boot 170 ms, daemon start 524 ms, so it repays its start in about three calls.
+
+`run` gets **no** speed-up: it launches a child engine either way.
 
 ## Install
 
@@ -104,6 +108,10 @@ scripts, plays 420 headless frames and asserts the score.
 `examples/verify_cookbook.py` executes the recipes in `docs/cookbook.md` and asserts what they
 promise, including *the player lands on the floor*.
 
+`benchmarks/game/bench.py` builds **Bench Arena** through the ops pipeline alone - floor, 12 pickups
+wired to a HUD, four chasers and up to 343 stacked crates - then plays it headless and asserts the
+score. `benchmarks/template/bench.py` does the same against the official Godot demo projects.
+
 ```bat
 set GODOT_EXE=C:\path\to\Godot_v4.7.2-stable_win64.exe
 python examples\build_game.py
@@ -156,5 +164,7 @@ Read [`SECURITY.md`](SECURITY.md).
 
 No editor UI automation, one project per daemon, no lock for concurrent editors, no LSP client, no
 C++ engine patch. See [`ROADMAP.md`](ROADMAP.md) for what is blocked and why.
+
+Benchmarks use the official Godot demos, MIT, (c) Godot Engine contributors.
 
 MIT.
