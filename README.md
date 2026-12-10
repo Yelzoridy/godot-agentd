@@ -19,6 +19,21 @@ they work.
 Median of 3-5 repeats, Windows 11, Godot 4.7.2, headless. Method, caveats and reproduction:
 [`docs/benchmarks.md`](docs/benchmarks.md).
 
+### How efficient is it
+
+One startup of **524 ms**, then about **7 ms per call** instead of **165 ms**. It pays for itself
+after roughly **three calls**; a 20-call session saves about 2.6 s.
+
+It is *not* efficient everywhere:
+
+- `run` is **1.0x** - it launches the game either way.
+- `check` is only **3x**, because that work is mostly the engine starting.
+- For one or two calls, the command line is faster than starting a daemon.
+
+What it costs to be that fast: one Godot process stays open holding your project, **one project at
+a time**, and `run` freezes the session while the game plays. Time is the only thing measured here;
+memory and idle CPU are not.
+
 ### Per call, same work both ways
 
 | Operation | Process per call | Warm agentd | Speed-up |
@@ -32,8 +47,7 @@ Median of 3-5 repeats, Windows 11, Godot 4.7.2, headless. Method, caveats and re
 19 nodes, one process each | 3,190 ms | 21 ms | **155x** |
 8-step mixed session | 1,655 ms | 415 ms | **4x** |
 
-Warm engine boot 170 ms, daemon start 524 ms: it repays its start in about **three calls**.
-`run` gets **no** speed-up - it launches a child engine either way.
+Warm engine boot 170 ms, so 165 ms per call is mostly startup - that is the cost the daemon removes.
 
 ### Real projects: official Godot demos
 
