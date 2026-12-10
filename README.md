@@ -24,6 +24,7 @@ loads the result.
 
 **46/46 checks pass** - `daemon/test_agentd.py` 16, `mcp/test_mcp.py` 11,
 `daemon/test_robustness.py` 19 (malformed input, path escapes, oversized lines, concurrency).
+Plus a 7-step example that builds and plays a whole game.
 
 ## Install
 
@@ -82,6 +83,32 @@ Scenes are written by `PackedScene.pack()` + `ResourceSaver.save()`, never by ge
 text - which is why the output always opens in the editor.
 
 Full spec: [`docs/protocol.md`](docs/protocol.md)
+
+## Example: build a game in one call
+
+`examples/build_game.py` builds **Coin Rush** - floor, auto-running player, camera rig, HUD and
+three coin pickups with signal wiring - from an empty `Node3D`, using **38 ops in a single `edit`
+call (24 ms)**. Then it checks, plays 420 headless frames and asserts the score:
+
+```bat
+set GODOT_EXE=C:\path\to\Godot_v4.7.2-stable_win64.exe
+python examples\build_game.py
+```
+
+```
+OK   build 38 ops in one call (24 ms)
+OK   scene has 20 nodes (expected 20); player groups=[['player']]
+OK   3 connections + 3 scripts persisted (3662 bytes)
+OK   check clean (3 scripts, mode=scan)
+OK   played 420 frames (1183 ms): ['SCORE 1', 'SCORE 2', 'SCORE 3']
+OK   official editor imports the scene
+OK   official runtime loads it: LOAD_OK nodes=20
+PASS
+```
+
+The only files written by hand are three ten-line scripts - which is what a real agent does with
+its own file tools. Every node, shape, mesh, group, script attachment and signal connection comes
+from the daemon.
 
 ## Security
 

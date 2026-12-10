@@ -16,9 +16,12 @@ Priority order. Each item is sized so it can land in one sitting.
 - [x] robustness suite: garbage JSON, truncated frames, 2 MB lines, path escapes, 3 concurrent clients
 - [x] `.gitattributes` for consistent line endings
 
+- [x] `examples/build_game.py` - a whole game built through the daemon and asserted end to end
+
 ## Next
 
 ### Correctness / coverage
+- [ ] `write_file` / `patch_file` ops, so an MCP-only agent needs no separate file tool
 - [ ] `instance_node` - place a `.tscn` inside another scene (currently impossible; blocks prefabs)
 - [ ] `duplicate_node` - clone a subtree, for kit-bashing
 - [ ] `reparent` - move a node without losing its owner
