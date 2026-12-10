@@ -180,6 +180,9 @@ func _walk(node: Node, root: Node, scene: String, out: Array) -> void:
 		entry["mask"] = co.collision_mask
 	if node.get_script() != null:
 		entry["script"] = String((node.get_script() as Script).resource_path)
+	var groups: Array = node.get_groups()
+	if not groups.is_empty():
+		entry["groups"] = groups
 	out.append(entry)
 	for child in node.get_children():
 		_walk(child, root, scene, out)
@@ -370,6 +373,16 @@ func _apply_op(root: Node, op: Variant) -> Dictionary:
 				return {"ok": false, "error": "connect failed (%d): %s" % [cerr, error_string(cerr)]}
 			return {"ok": true, "op": kind, "from": String(root.get_path_to(from)),
 				"signal": sig, "to": String(root.get_path_to(to)), "method": meth}
+		"add_group":
+			var gnode := _find(root, str(o.get("node", ".")))
+			if gnode == null:
+				return {"ok": false, "error": "node not found: %s" % o.get("node", "")}
+			var grp: String = str(o.get("group", ""))
+			if grp == "":
+				return {"ok": false, "error": "group required"}
+			gnode.add_to_group(grp, true)
+			return {"ok": true, "op": kind,
+				"path": String(root.get_path_to(gnode)), "group": grp}
 		_:
 			return {"ok": false, "error": "unknown op '%s'" % kind}
 
@@ -469,6 +482,7 @@ func _diff(before: Dictionary, after: Dictionary) -> Array:
 
 func _check(params: Dictionary) -> Dictionary:
 	var only: Array = params.get("files", [])
+	var mode: String = str(params.get("mode", "scan"))
 	var files: Array = []
 	if only.is_empty():
 		for p in _files("gd"):
@@ -476,6 +490,12 @@ func _check(params: Dictionary) -> Dictionary:
 	else:
 		for f in only:
 			files.append(str(f))
+	if files.is_empty():
+		return {"ok": true, "mode": mode, "checked": 0, "failed": 0, "failures": []}
+
+	if mode == "scan":
+		return _check_scan(files)
+
 	var failures: Array = []
 	for f in files:
 		var out: Array = []
@@ -489,8 +509,66 @@ func _check(params: Dictionary) -> Dictionary:
 					first = s
 					break
 			failures.append({"file": str(f), "error": first})
-	return {"ok": failures.is_empty(), "checked": files.size(),
+	return {"ok": failures.is_empty(), "mode": "exact", "checked": files.size(),
 		"failed": failures.size(), "failures": failures}
+
+
+## One engine process for every file. ~1.1 s total instead of ~1.4 s per file.
+func _check_scan(files: Array) -> Dictionary:
+	var probe: String = "res://agentd/_scan.gd"
+	var lines: PackedStringArray = PackedStringArray()
+	lines.append("extends SceneTree")
+	lines.append("")
+	lines.append("const FILES := %s" % JSON.stringify(files))
+	lines.append("")
+	lines.append("func _initialize() -> void:")
+	lines.append("\tfor f in FILES:")
+	lines.append("\t\tResourceLoader.load(str(f), \"\", ResourceLoader.CACHE_MODE_REPLACE)")
+	lines.append("\tquit(0)")
+	var fa: FileAccess = FileAccess.open(probe, FileAccess.WRITE)
+	if fa == null:
+		return _err_dict("cannot write scan probe")
+	fa.store_string("\n".join(lines) + "\n")
+	fa.close()
+
+	var out: Array = []
+	var code: int = OS.execute(_godot,
+		["--headless", "--path", _project, "--script", probe], out, true)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(probe))
+
+	var failures: Array = []
+	var seen: Dictionary = {}
+	var pending: String = ""
+	for ln in "\n".join(out).split("\n"):
+		var s: String = str(ln).replace("\r", "").strip_edges()
+		if s == "":
+			continue
+		if s.find("SCRIPT ERROR") >= 0 or s.find("Parse Error") >= 0:
+			# drop the executable-prefix duplication some shells add
+			var cut: int = s.find("SCRIPT ERROR")
+			pending = s.substr(cut) if cut > 0 else s
+			continue
+		var marker: String = "GDScript::reload ("
+		var at: int = s.find(marker)
+		if at >= 0:
+			var rest: String = s.substr(at + marker.length())
+			var close: int = rest.find(")")
+			var ref: String = rest.substr(0, close) if close > 0 else rest
+			var file: String = ref
+			var colon: int = ref.rfind(":")
+			if colon > 0:
+				file = ref.substr(0, colon)
+			var key: String = file + "|" + pending
+			if not seen.has(key):
+				seen[key] = true
+				failures.append({"file": file, "error": pending, "at": ref})
+			pending = ""
+	return {"ok": failures.is_empty(), "mode": "scan", "checked": files.size(),
+		"failed": failures.size(), "failures": failures.slice(0, 10)}
+
+
+func _err_dict(msg: String) -> Dictionary:
+	return {"ok": false, "error": msg}
 
 
 func _run(params: Dictionary) -> Dictionary:
@@ -526,8 +604,10 @@ func _tx_cmd(params: Dictionary) -> Dictionary:
 		"checkpoint":
 			var tag: String = str(params.get("tag", "cp%d" % _tx.size()))
 			var snap: Dictionary = {}
-			for f in _files("tscn"):
-				snap["res://" + f] = FileAccess.get_file_as_bytes("res://" + f)
+			# scripts and scenes: the two things an agent edits
+			for ext in ["tscn", "gd"]:
+				for f in _files(ext):
+					snap["res://" + f] = FileAccess.get_file_as_bytes("res://" + f)
 			_tx.append({"tag": tag, "files": snap})
 			return {"ok": true, "tag": tag, "files": snap.size(), "checkpoints": _tx.size()}
 		"rollback":

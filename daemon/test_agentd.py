@@ -211,8 +211,10 @@ def main():
             'extends Node\n\n\nfunc _ready() -> void:\n\tvar x: int = "nope"\n', encoding="utf-8")
         t = time.time()
         ck3 = c.call("check", {"files": ["res://scripts/broken.gd"]})
-        rec("check finds the error", ck3.get("ok") is False and ck3.get("failed") == 1,
-            ck3.get("failures"), int((time.time() - t) * 1000))
+        hit = any("broken.gd" in str(f.get("file", "")) for f in ck3.get("failures", []))
+        rec("check finds the error", ck3.get("ok") is False and hit,
+            {"failed": ck3.get("failed"), "sample": ck3.get("failures", [])[:1]},
+            int((time.time() - t) * 1000))
 
         t = time.time()
         for _ in range(20):

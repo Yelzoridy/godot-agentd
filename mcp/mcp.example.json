@@ -1,0 +1,13 @@
+{
+  "_comment": "Example MCP client config. Replace paths and the token from AGENTD_READY.",
+  "mcpServers": {
+    "godot": {
+      "command": "python",
+      "args": ["C:/path/to/godot-agentd/mcp/mcp_bridge.py"],
+      "env": {
+        "AGENTD_PORT": "9701",
+        "AGENTD_TOKEN": "<token from the AGENTD_READY line>"
+      }
+    }
+  }
+}

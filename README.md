@@ -1,141 +1,104 @@
-# agentd
+# godot-agentd
 
-**A long-lived Godot process your agent talks to. Six verbs, no per-call boot, works on stock Godot.**
+**One long-lived Godot process your AI agent talks to.** Six verbs over JSON-RPC. No per-call
+engine boot. Works on stock Godot - no fork, no editor plugin.
 
 Unofficial. Not affiliated with the Godot Foundation.
 
-`agentd` is a persistent, agent-addressable session for [Godot 4](https://godotengine.org). Instead
-of spawning the engine for every tool call and scraping its log, your agent opens one socket and
-asks questions in JSON.
+## Numbers
 
-```
-agent  <-- newline-delimited JSON-RPC over TCP -->  godot --headless --script res://agentd/agentd.gd
-                                                    one process, alive for hours
-```
+Measured on Windows 11, Godot 4.7.2, 16-core:
 
-## Measured, not claimed
-
-Measured on Windows 11, Godot 4.7.2 stable, 16-core / 32 GB:
-
-| Operation | Cold subprocess | agentd (warm) |
+| | Cold subprocess | agentd |
 |---|---|---|
-Round-trip call | 1,400 - 3,500 ms | **7 ms** |
-Build a 19-op playable scene | 19 tool calls + 19 boots | **1 call, 13 ms** |
-Read the scene tree | parse `.tscn` text | **6 ms** |
-Checkpoint / rollback | not possible | **35 ms** |
+Tool call round-trip | 1,400-3,500 ms | **7 ms** |
+Build a 19-op playable scene | 19 boots | **1 call, 12 ms** |
+Read the scene tree | parse `.tscn` | **6 ms** |
+Check every script | 1.4 s *per file* | **1.1 s total** |
+Checkpoint + rollback | impossible | **35 ms** |
 
-The 19-op scene includes a floor with collision, a `CharacterBody3D` player with a capsule, a
-camera rig, an `Area3D` pickup, a `CanvasLayer` HUD, a script on three nodes and a persisted signal
-connection - built from an **empty** `Node3D`. The test then runs 240 frames and asserts the player
-*actually falls and lands*, and that the **official Godot binary** loads the scene afterwards.
+The 19-op scene has collision, a `CharacterBody3D` player, a camera rig, an `Area3D` pickup, a HUD,
+three scripts and a persisted signal connection - built from an **empty** `Node3D`. The test then
+runs 240 frames, asserts the player **falls and lands**, and asserts the **official Godot binary**
+loads the result.
 
-`15/15` daemon checks pass. See `daemon/test_agentd.py`.
+**27/27 checks pass** (`daemon/test_agentd.py` 16, `mcp/test_mcp.py` 11).
 
-## Quickstart
+## Install
 
-Requires Godot 4.2+ (any official build, editor or runtime), Python 3.9+ for the client.
-Set `GODOT_EXE` to run the test suite.
-
-```bat
-git clone <this repo>
-cd agentd
-
-:: copy the daemon into your project
-install.cmd C:\path\to\MyGame
-
-:: start it (leave running)
-run.cmd C:\path\to\MyGame "C:\path\to\Godot_v4.7.2-stable_win64.exe"
-```
-
-It prints one line:
-
-```
-AGENTD_READY port=9701 token=6f2a... engine=4.7.2.stable project=C:/path/to/MyGame
-```
-
-Then:
-
-```python
-from agentd_client import Agentd
-c = Agentd(port=9701, token="6f2a...")
-
-c.call("ping")
-c.call("describe", {"scene": "res://scenes/main.tscn"})
-c.call("edit", {"scene": "res://scenes/main.tscn", "ops": [
-    {"op": "add_node", "parent": ".", "type": "CharacterBody3D", "name": "Player"},
-    {"op": "set_script", "node": "Player", "script": "res://scripts/player.gd"},
-    {"op": "add_node", "parent": "Player", "type": "CollisionShape3D", "name": "Shape"},
-    {"op": "set_resource", "node": "Player/Shape", "prop": "shape",
-     "type": "CapsuleShape3D", "props": {"radius": 0.4, "height": 1.8}},
-]})
-c.call("run", {"frames": 120})
-```
-
-## Running the tests
+Needs Godot 4.2+ and Python 3.9+.
 
 ```bat
-set GODOT_EXE=C:\path\to\Godot_v4.7.2-stable_win64.exe
-python daemon\test_agentd.py
+install.cmd C:\path\to\YourGame
+run.cmd C:\path\to\YourGame C:\path\to\Godot_v4.7.2-stable_win64.exe
 ```
 
-16 checks: auth refusal, describe, a 19-op playable-scene build, resource + script + signal
-persistence, arity rejection, physics landing, rollback, both check paths, warm-call latency, and
-that the **official Godot binary** imports and loads the agent-built scene.
+```
+AGENTD_READY port=9701 token=6f2a... engine=4.7.2.stable project=C:/path/to/YourGame
+```
+
+## Use from any MCP client
+
+The bridge is **stdlib only** - nothing to install.
+
+```json
+{
+  "mcpServers": {
+    "godot": {
+      "command": "python",
+      "args": ["C:/path/to/godot-agentd/mcp/mcp_bridge.py"],
+      "env": { "AGENTD_PORT": "9701", "AGENTD_TOKEN": "<token from AGENTD_READY>" }
+    }
+  }
+}
+```
+
+Exposes `godot_ping`, `godot_describe`, `godot_query`, `godot_edit`, `godot_check`, `godot_run`,
+`godot_tx`. Works with Claude, Copilot, Cline, Cursor or anything that speaks MCP.
 
 ## The six verbs
 
 | Verb | Does |
 |---|---|
-`describe` | scene tree as compact JSON with stable integer handles |
-`query` | filtered subtree - ask instead of receive |
-`edit` | batched ops (`add_node`, `set_prop`, `remove_node`, `rename`, `set_resource`, `set_script`, `connect`), optional `dry_run`, returns a diff |
-`check` | parse diagnostics per script |
+`describe` | scene tree with stable handles - path, class, position, layers, script, groups |
+`query` | filter by type prefix, name substring, or field presence |
+`edit` | atomic batched ops, optional `dry_run`, returns a diff |
+`check` | parse/type errors with `file:line`, all files in one process |
 `run` | headless N frames at fixed 60 fps, classified output |
-`tx` | `checkpoint` / `rollback` / `list` |
+`tx` | `checkpoint` / `rollback` / `list` over `.tscn` and `.gd` |
 
-Full request/response shapes: [`docs/protocol.md`](docs/protocol.md).
+### `edit` ops
 
-## Why not just spawn the engine?
+`add_node` `set_prop` `remove_node` `rename` `set_resource` `set_script` `connect` `add_group`
 
-| Problem | What it costs an agent |
-|---|---|
-Process-per-call | 1.4-3.5 s and a fresh context every time |
-Errors are English text | the model must parse `SCRIPT ERROR: Parse Error: ...` |
-No transactions | a failed 5-step edit leaves a half-written scene |
-`.tscn` is text | hand-editing breaks on `parent="."`, uid churn, resource ids |
+- `set_resource` creates a `Shape3D`/`Mesh`/`Material` and assigns it - plain JSON can't carry a
+  Resource, so this is how collision and meshes exist at all.
+- `connect` validates signal, method **and arity** before wiring, so a mismatch fails at edit time
+  instead of at runtime.
+- Nothing is saved if any op fails.
 
-`agentd` edits scenes by **instantiating, mutating and re-packing** (`PackedScene.pack()` +
-`ResourceSaver.save()`), so it cannot produce an invalid scene file. That is why the "official
-editor loads it" test is part of the suite.
+Scenes are written by `PackedScene.pack()` + `ResourceSaver.save()`, never by generating `.tscn`
+text - which is why the output always opens in the editor.
 
-## What it deliberately does not do
-
-- One project per daemon. `res://` is fixed at launch.
-- Single-threaded: `run` and `check` block. Fine at these latencies; documented.
-- `.tscn` snapshots only in `tx` - not `.gd` and not imported assets.
-- No editor UI automation. Use [godot-ai](https://github.com/hi-godot/godot-ai) if you want that.
+Full spec: [`docs/protocol.md`](docs/protocol.md)
 
 ## Security
 
-`agentd` **executes your game and writes your project files**. It is remote code execution by
-design, for the local process that holds the token.
+Runs your game and writes your project - **remote code execution by design**.
 
-- Binds `127.0.0.1` only - hard-coded, not configurable.
-- Every request must carry the session token printed on the `AGENTD_READY` line.
-- `edit` refuses any path outside the project.
+- binds `127.0.0.1` only, hard-coded
+- per-session token on every request
+- `edit` refuses paths outside the project
 
-Read [`SECURITY.md`](SECURITY.md) before running it on a shared machine.
+Read [`SECURITY.md`](SECURITY.md).
 
-## Optional: a 65 MB runtime (v0.2)
+## Not in scope
 
-Godot's editor binary is 172 MB and boots in ~1,010 ms. A `template_release` build of 4.7.2 with
-`accesskit=no d3d12=no` is **65 MB** and boots in **356 ms** - 4.2x faster for headless work. The
-build command and the patches that would make it more useful (`--check-only --json`, ungate
-LSP/DAP) are in [`patches/`](patches/). None of it is required for `agentd` to work.
+Editor UI automation (use [godot-ai](https://github.com/hi-godot/godot-ai)), one daemon per
+project, single-threaded `run`/`check`.
 
-## Status
+## Roadmap
 
-Prototype. The protocol is stable enough to build on, the verb set is deliberately small, and the
-next work is resource-level ops coverage, an MCP bridge, and cross-platform testing.
+See [`ROADMAP.md`](ROADMAP.md).
 
-MIT licensed.
+MIT.
