@@ -3,15 +3,19 @@
 ## The problem
 
 An agent that drives Godot the obvious way pays for engine start-up on every action. Measured on
-this machine (Godot 4.7.2, Windows, 16 cores):
+this machine (Godot 4.7.2, Windows, 16 cores), on the official *Squash the Creeps* demo project:
 
 | Path | Wall clock |
 |---|---|
-`godot --headless --check-only --script file.gd` | 1,418-1,488 ms |
-start the project and run 240 frames | 3,562 ms |
-warm `agentd` round-trip | 6.9 ms |
-`agentd` `check` of every script | 1,090 ms |
-`agentd` `run` of 240 frames | 1,090-1,190 ms |
+`godot --headless --check-only --script Main.gd` | 1,168 ms |
+start the project and run 240 frames | 1,218 ms |
+warm `agentd` round-trip | 6-7 ms |
+`agentd` `check` of every script | 1,088-1,092 ms |
+`agentd` `run` of 240 frames | 1,188-1,276 ms |
+
+So one parse check through the CLI costs the same as one engine boot, while an `edit` through a
+warm daemon costs 7-17 ms. The other cost is comprehension: console output is prose meant for a
+human, and agents burn context scraping it.
 
 So one parse check through the CLI costs as much as editing a 19-op scene through a warm daemon
 (`edit` 12-14 ms). The other cost is comprehension: console output is prose meant for a human, and
@@ -25,7 +29,7 @@ it over a socket.
 ```
 MCP client  ──stdio──▶  mcp_bridge.py  ──TCP 127.0.0.1:9701──▶  Godot --script agentd.gd
 (Claude, Copilot,       stdlib only,                            SceneTree + TCPServer
- Cline, Zed, ...)       7 tools, resources, prompts             JSON-RPC, 9 verbs
+ Cline, Zed, ...)       9 tools, resources, prompts             JSON-RPC, 10 verbs
 ```
 
 `agentd.gd` extends `SceneTree`, so it *is* the main loop: `_process` polls the `TCPServer`, buffers
@@ -34,12 +38,13 @@ blocks the loop for as long as the child process takes; that is why every other 
 why a long `run` should be the last call in a batch.
 
 Engines start fast when they do not have to build a scene tree or a rendering server. Measured on
-the same machine:
+the same machine and the same demo project, three runs each, with `--quit-after 2` (the smallest
+number of frames that still exits - `--quit-after 0` never returns):
 
-| Build | Size | Boot to idle |
-|---|---|---|
-editor binary, `--headless --quit-after 0` | 172.5 MB | 1,010 ms |
-`template_release` build, same flags | 65.09 MB | 356 ms |
+| Build | Size | Boot to idle | 240 frames |
+|---|---|---|---|
+editor binary | 172.48 MB | 1,123-1,189 ms | 1,218 ms |
+`template_release` build | 65.09 MB | 319-321 ms | 320 ms |
 
 The daemon ships as a GDScript add-on so it works with whatever Godot the project already uses. A
 `modules/agentd/` C++ module would remove the `--script` start entirely; it is on the roadmap and

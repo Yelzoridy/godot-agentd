@@ -21,7 +21,7 @@ executes.
 
 | Limit | Value | Reply |
 |---|---|---|
-line length | 1 MB | `-32600` |
+line length | 1 MiB (1,048,576 bytes) | `-32600` |
 requests | 500 per second, `AGENTD_RL_MAX` to change | `-32002` for the rest of that second |
 auth | `token` field must match | `-32001` |
 
@@ -237,7 +237,8 @@ wrong occurrence. Missing directories are created.
 
 **params** `{files?: [string], mode?: "scan" | "exact"}`
 
-Defaults to every `.gd` under `res://` except dot-directories and `addons`.
+Defaults to every `.gd` under `res://`, skipping dot-directories, `addons/`, the daemon's
+own `agentd/` folder, and anything deeper than 8 directories.
 
 - `scan` (default) loads every file in **one** engine process. About 1.1 s for a whole project.
 - `exact` runs `--check-only` per file, ~1.4 s each, and gives a per-file exit code.
@@ -303,7 +304,7 @@ Transport errors use JSON-RPC codes:
 | Code | Meaning |
 |---|---|
 `-32700` | body was not valid JSON |
-`-32600` | request too large (line over 1 MB) |
+`-32600` | request too large (line over 1 MiB) |
 `-32601` | unknown method |
 `-32602` | `params` is not an object |
 `-32001` | missing or wrong token |
@@ -330,6 +331,18 @@ Failed calls return a normal result with `ok: false` and a machine code:
 `E_IO` | could not write |
 `E_READ_ONLY` | daemon started with `AGENTD_READ_ONLY=1` |
 `E_PROBE` | the physics probe produced no report |
+`E_UNKNOWN` | unclassified failure - the fallback when no specific code applies |
+
+## Bridge environment
+
+The bridge (`mcp/mcp_bridge.py`) reads these in addition to the daemon's:
+
+| Variable | Effect |
+|---|---|
+`AGENTD_PORT` | default `9701` |
+`AGENTD_TIMEOUT` | socket timeout in seconds, default `180` |
+`AGENTD_PROJECT` | project directory, used to find `agentd/token` |
+`AGENTD_ALLOW_NO_TOKEN=1` | do not warn when no token was found |
 
 ## Environment
 
@@ -339,3 +352,4 @@ Failed calls return a normal result with `ok: false` and a machine code:
 `AGENTD_AUDIT=<path>` | move the JSONL audit log (default `user://agentd_audit.jsonl`) |
 `AGENTD_RL_MAX=<n>` | requests allowed per second (default 500) |
 `AGENTD_TOKEN=<value>` / `AGENTD_TOKEN_FILE=<path>` | supply the token instead of scraping stdout; `agentd/token` is read too |
+`AGENTD_NO_TOKEN=1` | start with no token at all - anyone who can reach the port gets in, so loopback becomes the only boundary |

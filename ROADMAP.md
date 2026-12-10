@@ -8,7 +8,7 @@ what they need.
 ### Core
 - [x] one long-lived process, JSON-RPC over loopback TCP
 - [x] per-session token + hard-coded `127.0.0.1` bind
-- [x] 9 verbs: `ping` `describe` `query` `edit` `read` `write` `check` `run` `tx`
+- [x] 10 verbs: `ping` `describe` `query` `edit` `read` `write` `check` `run` `tx` `shutdown`
 - [x] scenes written with `PackedScene.pack()` + `ResourceSaver.save()`, never hand-built `.tscn`
 - [x] recursive `owner` assignment so added subtrees survive the save
 - [x] verified the saved scene loads in the editor binary (invariant, in `test_agentd.py`)
@@ -84,7 +84,7 @@ what they need.
 - [x] `docs/protocol.md`, `docs/architecture.md`, `docs/cookbook.md`
 - [x] `examples/build_game.py` - a whole game in one call, 7 assertions
 - [x] `examples/verify_cookbook.py` - the recipes actually execute, 11 assertions
-- [x] 106 assertions across 7 suites
+- [x] 118 assertions across 8 suites
 
 ### Distribution
 - [x] zero-friction wiring: `install.cmd` writes `<project>/agentd/token`, the bridge finds it from
@@ -97,7 +97,7 @@ what they need.
 ### CI
 - [x] `.github/workflows/test.yml` - ubuntu / windows / macos matrix
 - [x] `.github/get_godot.py` downloads the real engine build from `godotengine/godot-builds`
-      (verified: fetched 4.7.2 on Windows and ran all 7 suites against it)
+      (verified: fetched 4.7.2 on Windows and ran all 8 suites against it)
 - [x] `.github/run_suites.py` runs every suite and reports all results
 
 ## Blocked

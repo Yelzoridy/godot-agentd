@@ -1,0 +1,95 @@
+{
+  "truth": {
+    "verbs": [
+      "ping",
+      "describe",
+      "query",
+      "edit",
+      "check",
+      "run",
+      "read",
+      "write",
+      "tx",
+      "shutdown"
+    ],
+    "ops": [
+      "add_group",
+      "add_node",
+      "connect",
+      "disconnect",
+      "duplicate_node",
+      "instance_node",
+      "remove_node",
+      "rename",
+      "reparent",
+      "set_cell",
+      "set_prop",
+      "set_resource",
+      "set_script",
+      "set_texture"
+    ],
+    "tools": [
+      "godot_ping",
+      "godot_describe",
+      "godot_query",
+      "godot_edit",
+      "godot_read",
+      "godot_write",
+      "godot_check",
+      "godot_run",
+      "godot_tx"
+    ],
+    "version_bridge": "0.4.1",
+    "version_pyproject": "0.4.1",
+    "codes": [
+      "E_ARG",
+      "E_ARITY",
+      "E_IO",
+      "E_LOAD",
+      "E_NOT_CONNECTED",
+      "E_NO_FILE",
+      "E_NO_METHOD",
+      "E_NO_NODE",
+      "E_NO_SIGNAL",
+      "E_OP",
+      "E_PATCH",
+      "E_PATH",
+      "E_PROBE",
+      "E_PROP",
+      "E_READ_ONLY",
+      "E_SAVE",
+      "E_TYPE",
+      "E_UNKNOWN"
+    ],
+    "rpc": [
+      "-32001",
+      "-32002",
+      "-32601",
+      "-32602"
+    ],
+    "env": [
+      "AGENTD_ALLOW_NO_TOKEN",
+      "AGENTD_AUDIT",
+      "AGENTD_NO_TOKEN",
+      "AGENTD_PORT",
+      "AGENTD_PROJECT",
+      "AGENTD_READ_ONLY",
+      "AGENTD_RL_MAX",
+      "AGENTD_TIMEOUT",
+      "AGENTD_TOKEN",
+      "AGENTD_TOKEN_FILE"
+    ],
+    "rl_max": "500",
+    "port": "9701"
+  },
+  "fails": [],
+  "notes": [
+    "README.md: 14 ops mentioned, 1 codes",
+    "docs/protocol.md: 14 ops mentioned, 18 codes",
+    "docs/cookbook.md: 1 ops mentioned, 0 codes",
+    "ROADMAP.md: 14 ops mentioned, 1 codes",
+    "SECURITY.md: 0 ops mentioned, 0 codes",
+    "README claims 118 assertions",
+    "suites claimed: 8"
+  ]
+}
