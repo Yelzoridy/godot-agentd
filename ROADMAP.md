@@ -74,6 +74,10 @@ what they need.
       parse and re-save through the daemon
 - [x] `benchmarks/game/bench.py` - "Bench Arena", built entirely from ops, 3 tiers up to
       1,089 nodes / 424 ops in 350 ms, played headless and asserted to 12/12
+- [x] `benchmarks/template/feature.py` - **adds a feature to a real demo three ways** (warm daemon,
+      engine process per op, direct text edit) and verifies each by running it. Includes the negative
+      control: a text edit that looks fine and breaks the scene, which agentd refuses at edit time
+      with `E_LOAD` in 23 ms
 - [x] `docs/benchmarks.md` - the tables, the method, and where there is no win
 
 ### Docs and proof
@@ -83,6 +87,9 @@ what they need.
 - [x] 106 assertions across 7 suites
 
 ### Distribution
+- [x] zero-friction wiring: `install.cmd` writes `<project>/agentd/token`, the bridge finds it from
+      `AGENTD_PROJECT`, and `--check` / `--print-config` answer "does my setup work" without opening a
+      client. Covered by `mcp/test_cli.py`
 - [x] `pyproject.toml` + console entry point, so `pip install .` / `pipx install .` gives a
       `godot-agentd` command. Verified in a clean venv: the installed script completes an MCP
       handshake.

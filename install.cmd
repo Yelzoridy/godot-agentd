@@ -1,5 +1,5 @@
 @echo off
-REM Install the agentd daemon into a Godot project.
+REM Install the agentd daemon into a Godot project, and write a stable token for MCP clients.
 REM Usage: install.cmd <project-path>
 setlocal
 if "%~1"=="" (
@@ -18,4 +18,17 @@ if errorlevel 1 (
   exit /b 1
 )
 echo installed: %PROJ%\agentd\agentd.gd
-echo start it with: run.cmd "%PROJ%" ^<path-to-godot.exe^>
+
+if exist "%PROJ%\agentd\token" goto havetoken
+for /f "usebackq delims=" %%i in (`powershell -NoProfile -Command "[guid]::NewGuid().ToString('N').Substring(0,24)"`) do set "TOK=%%i"
+> "%PROJ%\agentd\token" echo %TOK%
+echo wrote token: %PROJ%\agentd\token
+echo   keep that file out of version control - it is the key to this project
+:havetoken
+
+echo.
+echo next:
+echo   start the daemon   run.cmd "%PROJ%" ^<path-to-godot.exe^>
+echo   check the wiring   python "%~dp0mcp\mcp_bridge.py" --check
+echo   client config      set AGENTD_PROJECT=%PROJ%
+echo                      python "%~dp0mcp\mcp_bridge.py" --print-config

@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 """MCP stdio bridge for agentd.
 
-Exposes the agentd verbs as MCP tools, plus read-only scene resources and task prompts, so
-any MCP client can drive a live Godot session without writing a client.
+Exposes the agentd verbs as MCP tools, plus read-only scene resources and task prompts, so any
+MCP client can drive a live Godot session without writing a client.
 
 Standard library only - no `pip install`.
 
-    set AGENTD_TOKEN=<token from the AGENTD_READY line>
-    python mcp_bridge.py
+Finding the token, cheapest first:
 
-    # or wire it into a client:
-    {"mcpServers": {"godot": {"command": "python",
-                              "args": ["C:/path/to/mcp_bridge.py"],
-                              "env": {"AGENTD_PORT": "9701", "AGENTD_TOKEN": "..."}}}}
+    AGENTD_TOKEN=<token>              explicit
+    AGENTD_TOKEN_FILE=<path>          a file holding it
+    AGENTD_PROJECT=<project dir>      reads <project>/agentd/token, which install.cmd writes
+    (running from inside the project)  same thing, discovered by walking up
+
+Self-test and config, so a client can be wired without guessing:
+
+    python mcp_bridge.py --check
+    python mcp_bridge.py --print-config
 """
+import argparse
 import json
 import os
 import socket
@@ -24,7 +29,7 @@ PORT = int(os.environ.get("AGENTD_PORT", "9701"))
 TOKEN = os.environ.get("AGENTD_TOKEN", "")
 TIMEOUT = int(os.environ.get("AGENTD_TIMEOUT", "180"))
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 
 class Agentd:
@@ -374,7 +379,7 @@ def handle(msg):
     return {"error": {"code": -32601, "message": f"unknown method: {method}"}}
 
 
-def main():
+def serve():
     for raw in sys.stdin:
         line = raw.strip()
         if not line:
@@ -393,10 +398,112 @@ def main():
             reply["result"] = result
         sys.stdout.write(json.dumps(reply) + "\n")
         sys.stdout.flush()
+    return 0
+
+
+def _read_token_file(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def resolve_token():
+    """Find the session token with as little ceremony as possible.
+
+    Order: AGENTD_TOKEN, AGENTD_TOKEN_FILE, then <project>/agentd/token - where the project comes
+    from AGENTD_PROJECT, or is found by walking up from the working directory.
+    """
+    tok = os.environ.get("AGENTD_TOKEN", "").strip()
+    if tok:
+        return tok
+    path = os.environ.get("AGENTD_TOKEN_FILE", "")
+    if path:
+        tok = _read_token_file(path)
+        if tok:
+            return tok
+    project = os.environ.get("AGENTD_PROJECT", "")
+    if project:
+        candidates = [os.path.join(project, "agentd", "token")]
+    else:
+        candidates = []
+        cur = os.getcwd()
+        for _ in range(5):
+            candidates.append(os.path.join(cur, "agentd", "token"))
+            parent = os.path.dirname(cur)
+            if parent == cur:
+                break
+            cur = parent
+    for cand in candidates:
+        tok = _read_token_file(cand)
+        if tok:
+            return tok
+    return ""
+
+
+def cmd_check():
+    """One command a user can run to prove their setup works."""
+    try:
+        info = DAEMON.call("ping")
+    except Exception as exc:
+        print(f"FAIL cannot reach agentd on {HOST}:{PORT} - {type(exc).__name__}: {exc}")
+        if not TOKEN:
+            print("no token found: set AGENTD_TOKEN, AGENTD_PROJECT=<project>, or run install.cmd")
+        return 1
+    print(json.dumps(info, indent=2))
+    print("OK" if info.get("ok") else "FAIL")
+    return 0 if info.get("ok") else 1
+
+
+def cmd_print_config():
+    """Print an MCP entry that matches how this process found its token."""
+    env = {"AGENTD_PORT": str(PORT)}
+    project = os.environ.get("AGENTD_PROJECT", "")
+    if os.environ.get("AGENTD_TOKEN", "").strip():
+        env["AGENTD_TOKEN"] = os.environ["AGENTD_TOKEN"].strip()
+    elif project:
+        env["AGENTD_PROJECT"] = project
+    elif TOKEN:
+        env["AGENTD_TOKEN"] = TOKEN
+    else:
+        env["AGENTD_TOKEN"] = "<token from AGENTD_READY, or run install.cmd>"
+    print(json.dumps({"mcpServers": {"godot": {
+        "command": sys.executable,
+        "args": [str(os.path.abspath(__file__))],
+        "env": env,
+    }}}, indent=2))
+    return 0
+
+
+def main(argv=None):
+    global TOKEN, PORT, HOST, TIMEOUT
+
+    ap = argparse.ArgumentParser(description="MCP stdio bridge for a running agentd")
+    ap.add_argument("--check", action="store_true",
+                    help="connect to agentd, print what it is, exit 0 on success")
+    ap.add_argument("--print-config", action="store_true",
+                    help="print an MCP server entry for this setup and exit")
+    ap.add_argument("--host", default=HOST)
+    ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("--timeout", type=int, default=TIMEOUT)
+    ap.add_argument("--token", default="", help="overrides the env and file lookup")
+    args = ap.parse_args(argv)
+
+    HOST, PORT, TIMEOUT = args.host, args.port, args.timeout
+    TOKEN = args.token or resolve_token()
+
+    if args.print_config:
+        return cmd_print_config()
+    if args.check:
+        return cmd_check()
+
+    if not TOKEN and os.environ.get("AGENTD_ALLOW_NO_TOKEN") != "1":
+        print("warning: no token found. Set AGENTD_TOKEN, or run install.cmd so that "
+              "<project>/agentd/token exists, or pass AGENTD_PROJECT=<project>.",
+              file=sys.stderr)
+    return serve()
 
 
 if __name__ == "__main__":
-    if not TOKEN and os.environ.get("AGENTD_ALLOW_NO_TOKEN") != "1":
-        print("warning: AGENTD_TOKEN is empty; agentd will refuse every request unless it was "
-              "started with AGENTD_NO_TOKEN=1", file=sys.stderr)
-    main()
+    sys.exit(main())

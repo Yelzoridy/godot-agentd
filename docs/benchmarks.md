@@ -58,6 +58,39 @@ the official demos - including a 626-node 3D platformer and a 489-node 2D projec
 
 One-time import per project: 2.2-2.5 s. Both approaches pay it.
 
+## Adding a feature to a real project, three ways
+
+One feature on `3d/squash_the_creeps`: a HUD label that counts mobs, driven by a script attached to
+two new nodes under a new `CanvasLayer`. It uses the demo's existing `mob` group, so the whole change
+is one script file plus two scene nodes. Applied three ways, then verified the same way - run the
+project headless and look for `MOBCOUNT`.
+
+| Way | Apply | Verify | Total | Feature seen |
+|---|---|---|---|---|
+untouched baseline | - | 1,349 ms | 1,349 ms | absent (as expected) |
+agentd: one `write` + one `edit` | 37 ms | 1,313 ms | 1,350 ms | 20 `MOBCOUNT` lines |
+one engine process per operation | 3,354 ms | 1,306 ms | 4,660 ms | 20 `MOBCOUNT` lines |
+scene file edited as text | 1 ms | 1,325 ms | 1,326 ms | 20 `MOBCOUNT` lines |
+text edit with the `ext_resource` line omitted | 1 ms | 1,122 ms | 1,123 ms | **fails to load** |
+
+Mob counts differ run to run - the demo spawns on a timer with `randf()` - so only the presence of
+the feature is comparable.
+
+What the numbers mean:
+
+1. **Text editing wins on apply time** by 36 ms. Writing the file is the cheapest way to make the
+   change.
+2. **Verification costs the same either way** (~1.3 s), so end-to-end the two are level. Verification
+   is the floor, not the edit.
+3. **The failure mode is the actual difference.** The last row is the identical text edit minus one
+   line: the project no longer loads (`Parse error, Main.tscn:192`). agentd cannot produce that class
+   of file - it packs and saves through the engine - and on that broken project the next `edit` is
+   refused in **23 ms with `E_LOAD`** rather than failing later at run time.
+4. A per-operation tool costs **90x** more than agentd for the same change.
+
+Per-call process: three separate engine launches, one per operation (add `CanvasLayer`, add `Label`,
+attach script), which is how single-node MCP tools behave.
+
 ## Scale: building a game through the ops pipeline
 
 `benchmarks/game/bench.py` builds "Bench Arena" - floor, auto-walking player, 12 pickups wired to a
@@ -92,6 +125,7 @@ set GODOT_EXE=C:\path\to\Godot_v4.7.2-stable_win64_console.exe
 
 python benchmarks\compare.py --repeats 5                    :: per-call table
 python benchmarks\template\bench.py --frames 600            :: official demos
+python benchmarks\template\feature.py --frames 300          :: feature, three ways
 python benchmarks\game\bench.py --tiers 27,125,343          :: arena, all tiers
 ```
 

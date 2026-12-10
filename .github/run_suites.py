@@ -11,6 +11,7 @@ SUITES = [
     ("features", "daemon/test_features.py", False),
     ("robustness", "daemon/test_robustness.py", True),
     ("mcp", "mcp/test_mcp.py", False),
+    ("cli", "mcp/test_cli.py", False),
     ("game", "examples/build_game.py", False),
     ("cookbook", "examples/verify_cookbook.py", False),
 ]

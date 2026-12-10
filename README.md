@@ -9,9 +9,10 @@ Unofficial. Not affiliated with the Godot Foundation.
 
 Prototype. Verified only on **Godot 4.7.2**, **Python 3.13**, **Windows 11**.
 
-Not verified: other Godot versions, Linux, macOS, named MCP applications, or a small local model
-driving it. There is **no lock**, so a human editing the same scene in the editor while the daemon
-writes is unsupported. `check` and `run` block the session while they work.
+Not verified: other Godot versions, Linux, macOS, or any specific MCP client (only the reference
+client in `mcp/test_mcp.py` is exercised). There is **no lock**, so a human editing the same scene
+in the editor while the daemon writes is unsupported. `check` and `run` block the session while
+they work.
 
 ## Benchmarks
 
@@ -47,6 +48,32 @@ MIT, pinned to tag `4.7-6ad6167`, downloaded at benchmark time. 600 frames each.
 
 Every demo opens, queries, parses and re-saves; `save_as` adds exactly one node each time.
 
+### Adding a feature to a real project, three ways
+
+Same feature added to `3d/squash_the_creeps`: a HUD label counting mobs, driven by a script on two
+new nodes. Then the project is run headless and the feature's output is checked - a change nobody
+verified is not a change that works.
+
+| Way | Apply | Verify | Total | Feature seen |
+|---|---|---|---|---|
+untouched baseline | - | 1,349 ms | 1,349 ms | absent (as expected) |
+**agentd** | **37 ms** | 1,313 ms | 1,350 ms | 20 `MOBCOUNT` lines |
+engine process per operation | 3,354 ms | 1,306 ms | 4,660 ms | 20 `MOBCOUNT` lines |
+scene edited as text | **1 ms** | 1,325 ms | 1,326 ms | 20 `MOBCOUNT` lines |
+text edit missing `ext_resource` | 1 ms | 1,122 ms | 1,123 ms | **fails to load** |
+
+Read it honestly:
+
+- **Text editing is fastest** - 1 ms against agentd's 37 ms. If all you want is speed to apply the
+  change, write the file.
+- **Verification costs ~1.3 s either way**, so total time is a wash. That is the real floor.
+- **The difference is what happens when the edit is wrong.** The last row is the same text edit with
+  the `ext_resource` line omitted: it looks fine, and the project stops loading (`Parse error,
+  Main.tscn:192`). agentd never produces that because the engine serialises the scene - and on that
+  broken project it refuses the next edit in **23 ms with `E_LOAD`**, instead of letting you find
+  out at runtime.
+- A tool that spawns a process per operation costs **90x** more than agentd for the same change.
+
 ### Building a game through the ops pipeline
 
 "Bench Arena" - floor, auto-walking player, 12 pickups wired to a HUD, 4 chasers, a crate pile -
@@ -65,6 +92,7 @@ the floor and every crate resting at a sane height.
 set GODOT_EXE=C:\path\to\Godot_v4.7.2-stable_win64_console.exe
 python benchmarks\compare.py --repeats 5              :: per-call table
 python benchmarks\template\bench.py --frames 600      :: official demos
+python benchmarks\template\feature.py                 :: feature, three ways
 python benchmarks\game\bench.py --tiers 27,125,343    :: arena, all tiers
 ```
 
@@ -81,8 +109,24 @@ AGENTD_READY port=9701 token=6f2a... read_only=false engine=4.7.2.stable project
 
 ## MCP client
 
-`mcp/mcp_bridge.py` is stdlib only - nothing to install. Verified against the reference client in
-`mcp/test_mcp.py`.
+`mcp/mcp_bridge.py` is stdlib only - nothing to install. Any client that speaks stdio MCP can use
+it.
+
+**No token to copy.** `install.cmd` writes a stable one to `<project>\agentd\token`; the bridge
+finds it from `AGENTD_PROJECT`.
+
+```bat
+install.cmd C:\path\to\YourGame
+run.cmd C:\path\to\YourGame C:\path\to\Godot_v4.7.2-stable_win64.exe
+
+python mcp\mcp_bridge.py --check            :: is my setup working?
+set AGENTD_PROJECT=C:\path\to\YourGame
+python mcp\mcp_bridge.py --print-config     :: exact entry for this machine
+```
+
+Paste the printed block in. `mcpServers` is the key for Claude Desktop, Claude Code, Cline and
+Cursor; VS Code uses `servers` with `"type": "stdio"`; Zed uses `context_servers`. The command and
+args are identical in all of them.
 
 ```json
 {
@@ -90,11 +134,14 @@ AGENTD_READY port=9701 token=6f2a... read_only=false engine=4.7.2.stable project
     "godot": {
       "command": "python",
       "args": ["C:/path/to/godot-agentd/mcp/mcp_bridge.py"],
-      "env": { "AGENTD_PORT": "9701", "AGENTD_TOKEN": "<token from AGENTD_READY>" }
+      "env": { "AGENTD_PORT": "9701", "AGENTD_PROJECT": "C:/path/to/YourGame" }
     }
   }
 }
 ```
+
+Those shapes are the documented stdio format for each client. Only the reference client in
+`mcp/test_mcp.py` is actually exercised here - there is no per-client test matrix yet.
 
 Tools: `godot_ping` `godot_describe` `godot_query` `godot_edit` `godot_read` `godot_write`
 `godot_check` `godot_run` `godot_tx`.
@@ -163,7 +210,7 @@ PASS
 
 ## Checks
 
-111 assertions, all passing on the configuration above:
+118 assertions, all passing on the configuration above:
 
 | Suite | Checks |
 |---|---|
@@ -172,6 +219,7 @@ PASS
 `daemon/test_features.py` | 24 |
 `daemon/test_robustness.py` | 19 |
 `mcp/test_mcp.py` | 16 |
+`mcp/test_cli.py` | 7 |
 `examples/build_game.py` | 7 |
 `examples/verify_cookbook.py` | 11 |
 
