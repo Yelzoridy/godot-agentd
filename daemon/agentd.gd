@@ -109,7 +109,10 @@ func _handle_line(line: String) -> String:
 	if not _authorized(req):
 		return _err(id, -32001, "unauthorized: missing or wrong token")
 	var method: String = str(req.get("method", ""))
-	var params: Dictionary = req.get("params", {})
+	var params_v: Variant = req.get("params", {})
+	if typeof(params_v) != TYPE_DICTIONARY:
+		return _err(id, -32602, "params must be an object")
+	var params: Dictionary = params_v
 	var result: Dictionary
 	match method:
 		"ping":
@@ -209,7 +212,10 @@ func _query(params: Dictionary) -> Dictionary:
 
 func _edit(params: Dictionary) -> Dictionary:
 	var scene: String = str(params.get("scene", ""))
-	var ops: Array = params.get("ops", [])
+	var ops_v: Variant = params.get("ops", [])
+	if typeof(ops_v) != TYPE_ARRAY:
+		return {"ok": false, "error": "ops must be an array"}
+	var ops: Array = ops_v
 	var dry: bool = bool(params.get("dry_run", false))
 	if scene == "":
 		return {"ok": false, "error": "scene required"}

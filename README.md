@@ -22,7 +22,8 @@ three scripts and a persisted signal connection - built from an **empty** `Node3
 runs 240 frames, asserts the player **falls and lands**, and asserts the **official Godot binary**
 loads the result.
 
-**27/27 checks pass** (`daemon/test_agentd.py` 16, `mcp/test_mcp.py` 11).
+**46/46 checks pass** - `daemon/test_agentd.py` 16, `mcp/test_mcp.py` 11,
+`daemon/test_robustness.py` 19 (malformed input, path escapes, oversized lines, concurrency).
 
 ## Install
 

@@ -12,6 +12,10 @@ Priority order. Each item is sized so it can land in one sitting.
 - [x] arity validation on `connect`
 - [x] per-session token + loopback-only binding
 
+- [x] `params` and `ops` type validation (bad types return an error, not silence)
+- [x] robustness suite: garbage JSON, truncated frames, 2 MB lines, path escapes, 3 concurrent clients
+- [x] `.gitattributes` for consistent line endings
+
 ## Next
 
 ### Correctness / coverage
@@ -62,7 +66,7 @@ Priority order. Each item is sized so it can land in one sitting.
 - [ ] Stripped build profile: target < 40 MB, < 200 ms boot (current 65 MB / 356 ms)
 
 ### Safety
-- [ ] Fuzz the JSON-RPC surface
+- [x] Fuzz the JSON-RPC surface (deterministic cases; random fuzzing still open)
 - [ ] Rate limit per connection
 - [ ] Audit log of every mutating call
 - [ ] Opt-in `--read-only` that refuses all writes and runs
