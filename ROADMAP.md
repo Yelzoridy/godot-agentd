@@ -55,7 +55,7 @@ Priority order. Each item is sized so it can land in one sitting.
 - [ ] `--watch` mode: re-run check on file change, push diagnostics
 
 ### Cross-platform
-- [ ] Linux test (GDScript daemon should be portable free - prove it)
+- [ ] Linux test - the daemon is pure GDScript, but this is unproven
 - [ ] macOS test
 - [ ] GitHub Actions: matrix on 3 OSes, headless Godot
 - [ ] Godot 4.2 through 4.7 compatibility matrix

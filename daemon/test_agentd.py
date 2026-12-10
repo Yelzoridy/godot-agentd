@@ -108,6 +108,9 @@ OPS = [
     {"op": "add_node", "parent": "Floor", "type": "MeshInstance3D", "name": "Mesh"},
     {"op": "set_resource", "node": "Floor/Mesh", "prop": "mesh",
      "type": "BoxMesh", "props": {"size": [20, 1, 20]}},
+    # materials are Resources too - this asserts StandardMaterial3D works, not just shapes/meshes
+    {"op": "set_resource", "node": "Floor/Mesh", "prop": "material_override",
+     "type": "StandardMaterial3D", "props": {"albedo_color": [0.3, 0.35, 0.4, 1.0]}},
     {"op": "add_node", "parent": ".", "type": "CharacterBody3D", "name": "Player",
      "props": {"position": [0, 4, 0]}},
     {"op": "set_script", "node": "Player", "script": "res://scripts/player.gd"},
@@ -171,7 +174,8 @@ def main():
 
         txt = (ROOT / "scenes" / "main.tscn").read_text(encoding="utf-8")
         rec("resources became sub_resources",
-            "BoxShape3D" in txt and "CapsuleShape3D" in txt and "BoxMesh" in txt,
+            all(k in txt for k in ("BoxShape3D", "CapsuleShape3D", "BoxMesh",
+                                   "StandardMaterial3D")),
             f"{len(txt)} bytes")
         rec("signal connection persisted", "[connection" in txt and "body_entered" in txt, "")
         rec("script refs persisted", "player.gd" in txt and "hud.gd" in txt, "")
