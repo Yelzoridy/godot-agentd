@@ -1,0 +1,18 @@
+# build artifacts and scratch
+src/
+out/
+build/
+*_probe/
+
+# godot
+.godot/
+*.tmp
+export/
+
+# python
+__pycache__/
+*.pyc
+
+# editor
+.vs/
+.vscode/

@@ -1,0 +1,43 @@
+# Security
+
+## What agentd is
+
+`agentd` is a local socket server that, by design:
+
+- **writes files** inside your Godot project,
+- **runs your game** headlessly,
+- **executes whatever game code your project contains**.
+
+Anyone who can send it an authenticated request can do all three. Treat it as remote code
+execution for the local user, not as a read-only inspector.
+
+## Defaults
+
+| Control | Default |
+|---|---|
+Bind address | `127.0.0.1` - hard-coded in `agentd.gd`, not a setting |
+Port | `9701` |
+Auth | random 24-hex token per start, printed on the `AGENTD_READY` line |
+Path confinement | `edit` resolves every scene path and refuses anything outside the project |
+Scope | one project (`res://` fixed at launch) |
+
+## Rules
+
+1. **Never expose the port.** There is no TLS and no rate limiting. Do not port-forward it, do not
+   put it behind a public reverse proxy, do not bind it to `0.0.0.0`.
+2. **Keep the token out of your repo.** It is printed to the daemon's stdout only. Do not paste it
+   into a README, a commit, or a chat log that gets stored.
+3. **Do not run it on a multi-user machine** unless you accept that other local users may reach
+   loopback ports depending on your OS configuration.
+4. **Review what your agent asks for.** `run` executes your game; if you imported untrusted assets
+   or GDExtensions, that is what runs.
+
+## Turning auth off
+
+`AGENTD_NO_TOKEN=1` disables the token. Do this only for throwaway projects, and only when nothing
+else is listening on the machine. A fixed token can be supplied with `AGENTD_TOKEN`.
+
+## Reporting
+
+This is a prototype. If you find an issue, open an issue on the repository rather than publishing
+an exploit.
