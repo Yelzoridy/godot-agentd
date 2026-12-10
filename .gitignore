@@ -18,3 +18,5 @@ __pycache__/
 .vscode/
 *.egg-info/
 dist/
+
+tools/fact_check.json
