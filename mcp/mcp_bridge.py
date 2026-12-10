@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """MCP stdio bridge for agentd.
 
-Exposes the six agentd verbs as MCP tools so Claude, Copilot, Cline, Cursor or any other MCP
-client can drive a live Godot session without writing a client.
+Exposes the agentd verbs as MCP tools, plus read-only scene resources and task prompts, so
+any MCP client can drive a live Godot session without writing a client.
 
 Standard library only - no `pip install`.
 
@@ -24,7 +24,7 @@ PORT = int(os.environ.get("AGENTD_PORT", "9701"))
 TOKEN = os.environ.get("AGENTD_TOKEN", "")
 TIMEOUT = int(os.environ.get("AGENTD_TIMEOUT", "180"))
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 class Agentd:
@@ -84,7 +84,8 @@ TOOLS = [
     {
         "name": "godot_query",
         "description": "Filtered scene tree - ask for what you need instead of receiving "
-                       "everything.",
+                       "everything. where compares properties: {'layers': '>0'}, {'visible': "
+                       "'==true'}. List extra properties in props to compare against them.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -94,24 +95,63 @@ TOOLS = [
                 "name": {"type": "string", "description": "Case-insensitive substring."},
                 "has": {"type": "string",
                         "description": "Entry field that must exist: layers, script, groups, pos."},
+                "props": {"type": "array", "items": {"type": "string"},
+                          "description": "Extra node properties to include and compare."},
+                "where": {"type": "object",
+                          "description": "field -> expression, e.g. {\"layers\": \">=4\"}."},
             },
         },
     },
     {
         "name": "godot_edit",
-        "description": "Mutate a scene atomically. Ops: add_node, set_prop, remove_node, rename, "
-                       "set_resource (creates Shape3D/Mesh/Material and assigns it), set_script, "
-                       "connect (validates signal, method and arity), add_group. Returns a diff. "
-                       "Nothing is saved if any op fails.",
+        "description": "Mutate a scene atomically and save it. Ops: add_node, set_prop, "
+                       "remove_node, rename, set_script, connect, disconnect, add_group, "
+                       "reparent, duplicate_node, instance_node, set_cell, set_texture, and "
+                       "set_resource (creates Shape3D/Mesh/Material/Texture and assigns it; "
+                       "preset=standard_material|unshaded_material|box_shape|sphere_shape|"
+                       "capsule_shape|cylinder_shape|box_mesh|sphere_mesh). save_as writes a "
+                       "variant to a new path. Returns a diff. Nothing is saved if any op fails.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "scene": {"type": "string"},
                 "dry_run": {"type": "boolean", "description": "Validate and diff without saving."},
+                "save_as": {"type": "string", "description": "res:// path to save the result to."},
                 "ops": {"type": "array", "items": {"type": "object"},
                         "description": "Op objects, applied in order."},
             },
             "required": ["scene", "ops"],
+        },
+    },
+    {
+        "name": "godot_read",
+        "description": "Read a text file inside the project, as numbered lines. Offset and "
+                       "limit page through long scripts so replies stay small.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "res:// path."},
+                "offset": {"type": "integer", "description": "First line, 0-based."},
+                "limit": {"type": "integer", "description": "Line count, default 400."},
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "godot_write",
+        "description": "Write a text file inside the project. mode=overwrite|append|patch; "
+                       "patch replaces old with text and refuses unless it matches expect times, "
+                       "so a blind replace cannot hit the wrong place.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "res:// path."},
+                "text": {"type": "string"},
+                "mode": {"type": "string", "enum": ["overwrite", "append", "patch"]},
+                "old": {"type": "string", "description": "Required for mode=patch."},
+                "expect": {"type": "integer", "description": "Required match count, default 1."},
+            },
+            "required": ["path", "text"],
         },
     },
     {
@@ -131,12 +171,17 @@ TOOLS = [
     {
         "name": "godot_run",
         "description": "Run the game headless for N frames at fixed 60 fps and return classified "
-                       "output: errors, warnings and up to 20 printed lines. Blocks while running.",
+                       "output: errors, warnings and up to 20 printed lines. physics=true steps "
+                       "the scene in a probe and returns body positions, velocities, contacts and "
+                       "is_on_floor, so you can prove a player actually landed. Blocks while "
+                       "running.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "frames": {"type": "integer", "description": "Default 300."},
                 "scene": {"type": "string", "description": "Optional res:// scene to run."},
+                "physics": {"type": "boolean",
+                            "description": "Return body state instead of console output."},
             },
         },
     },
@@ -160,10 +205,63 @@ VERB = {
     "godot_describe": "describe",
     "godot_query": "query",
     "godot_edit": "edit",
+    "godot_read": "read",
+    "godot_write": "write",
     "godot_check": "check",
     "godot_run": "run",
     "godot_tx": "tx",
 }
+
+SCENE_PREFIX = "godot://scene/"
+
+PROMPTS = [
+    {
+        "name": "build_player",
+        "description": "Add a controllable player (body, collision, mesh, movement script) and "
+                       "prove it falls and lands.",
+        "arguments": [{"name": "scene", "description": "res:// scene to edit", "required": True}],
+    },
+    {
+        "name": "add_collision",
+        "description": "Give existing meshes matching collision shapes without duplicating nodes.",
+        "arguments": [{"name": "scene", "description": "res:// scene to inspect", "required": True}],
+    },
+    {
+        "name": "fix_errors",
+        "description": "Run the project, read the errors, fix the scripts, re-run until clean.",
+        "arguments": [],
+    },
+]
+
+
+def prompt_text(name, args):
+    scene = args.get("scene") or "<the project's main scene>"
+    if name == "build_player":
+        return (
+            f"Work on {scene} through the godot_* tools only.\n"
+            "1. godot_describe to see what already exists.\n"
+            "2. godot_edit with add_node to create a CharacterBody3D named Player, a "
+            "CollisionShape3D child with set_resource preset=capsule_shape, and a MeshInstance3D "
+            "child with set_resource preset=box_mesh.\n"
+            "3. godot_write a player.gd extending CharacterBody3D that reads input and calls "
+            "move_and_slide(), then godot_edit set_script on Player.\n"
+            "4. godot_check on the script until it parses.\n"
+            "5. godot_run with physics=true and frames=120 and report the player's position and "
+            "whether it is on the floor. Do not claim it works without that call.")
+    if name == "add_collision":
+        return (
+            f"Inspect {scene} with godot_query type=MeshInstance3D. For each mesh that should be "
+            "solid, add a CollisionShape3D child plus a StaticBody3D (or reuse an existing body) "
+            "with set_resource preset=box_shape sized from the mesh, and put it on the intended "
+            "collision layer. Then godot_run physics=true to confirm bodies rest on it instead of "
+            "falling through.")
+    return (
+        "1. godot_check to list parse errors.\n"
+        "2. godot_read each failing script, godot_write mode=patch to fix only the reported "
+        "lines.\n"
+        "3. Repeat until godot_check reports none.\n"
+        "4. godot_run frames=180 and fix any runtime errors the same way. Report the final "
+        "error count, not an opinion.")
 
 
 def text_result(payload):
@@ -175,13 +273,63 @@ def error_result(message):
             "isError": True}
 
 
+def project_root():
+    """Ask the daemon for the project path so resources can never point outside it."""
+    root = DAEMON.call("ping").get("project", "")
+    return os.path.realpath(root) if root else ""
+
+
+def scene_resources(limit=300):
+    root = project_root()
+    if not root:
+        return []
+    out = []
+    for base, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "addons"]
+        for fn in files:
+            if not fn.endswith((".tscn", ".gd")):
+                continue
+            full = os.path.join(base, fn)
+            rel = os.path.relpath(full, root).replace("\\", "/")
+            out.append({
+                "uri": SCENE_PREFIX + rel,
+                "name": rel,
+                "mimeType": "text/plain",
+                "description": "scene" if fn.endswith(".tscn") else "script",
+            })
+            if len(out) >= limit:
+                return out
+    out.sort(key=lambda r: r["name"])
+    return out
+
+
+def read_resource(uri):
+    if not uri.startswith(SCENE_PREFIX):
+        raise ValueError(f"unsupported uri: {uri}")
+    rel = uri[len(SCENE_PREFIX):]
+    root = project_root()
+    full = os.path.realpath(os.path.join(root, rel))
+    if not full.startswith(root + os.sep) and full != root:
+        raise ValueError(f"uri escapes the project: {uri}")
+    if not os.path.isfile(full):
+        raise ValueError(f"no such resource: {uri}")
+    res = DAEMON.call("read", {"path": "res://" + rel, "limit": 20000})
+    return {
+        "contents": [{
+            "uri": uri,
+            "mimeType": "text/plain",
+            "text": "\n".join(res.get("lines", [])),
+        }]
+    }
+
+
 def handle(msg):
     method = msg.get("method")
 
     if method == "initialize":
         return {
             "protocolVersion": msg.get("params", {}).get("protocolVersion", "2024-11-05"),
-            "capabilities": {"tools": {"listChanged": False}},
+            "capabilities": {"tools": {"listChanged": False}, "resources": {}, "prompts": {}},
             "serverInfo": {"name": "godot-agentd", "version": VERSION},
         }
     if method == "notifications/initialized":
@@ -190,6 +338,26 @@ def handle(msg):
         return {}
     if method == "tools/list":
         return {"tools": TOOLS}
+    if method == "resources/list":
+        return {"resources": scene_resources()}
+    if method == "resources/read":
+        try:
+            return read_resource((msg.get("params") or {}).get("uri", ""))
+        except Exception as exc:
+            return {"error": {"code": -32602, "message": f"{type(exc).__name__}: {exc}"}}
+    if method == "prompts/list":
+        return {"prompts": PROMPTS}
+    if method == "prompts/get":
+        params = msg.get("params") or {}
+        name = params.get("name")
+        if name not in {p["name"] for p in PROMPTS}:
+            return {"error": {"code": -32602, "message": f"unknown prompt: {name}"}}
+        return {
+            "description": next(p["description"] for p in PROMPTS if p["name"] == name),
+            "messages": [{"role": "user",
+                          "content": {"type": "text",
+                                      "text": prompt_text(name, params.get("arguments") or {})}}],
+        }
     if method == "tools/call":
         params = msg.get("params", {}) or {}
         name = params.get("name")

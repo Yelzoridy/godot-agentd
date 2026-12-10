@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "godot-agentd"
+version = "0.3.0"
+description = "One long-lived Godot process for AI agents to drive over JSON-RPC"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["godot", "mcp", "agent", "json-rpc", "gamedev"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+]
+
+[project.urls]
+Homepage = "https://github.com/Yelzoridy/godot-agentd"
+
+[project.scripts]
+godot-agentd = "godot_agentd_bridge:main"
+
+[tool.setuptools]
+py-modules = ["mcp_bridge", "godot_agentd_bridge"]
+
+[tool.setuptools.package-dir]
+"" = "mcp"

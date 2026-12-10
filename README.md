@@ -1,21 +1,19 @@
 # godot-agentd
 
-**One long-lived Godot process your AI agent talks to.** Six verbs over JSON-RPC, so a tool call
-costs milliseconds instead of an engine boot.
+**One long-lived Godot process your AI agent talks to.** JSON-RPC over a local socket, so a tool
+call costs milliseconds instead of an engine boot.
 
 Unofficial. Not affiliated with the Godot Foundation.
 
 ## Status
 
-Prototype. Verified on **Godot 4.7.2**, **Python 3.13**, **Windows 11** - nothing else.
+Prototype. Verified only on **Godot 4.7.2**, **Python 3.13**, **Windows 11**.
 
-Not verified: other Godot versions, Linux, macOS, named MCP applications, sessions longer than a
-few minutes, or behaviour with a small local model. There is **no lock**, so a human editing the
-same scene in the editor while the daemon writes is unsupported.
+Not verified: other Godot versions, Linux, macOS, named MCP applications, or a small local model
+driving it. There is **no lock**, so a human editing the same scene in the editor while the daemon
+writes is unsupported. `check` and `run` block the session while they work.
 
 ## Numbers
-
-Measured in that configuration:
 
 | Operation | agentd |
 |---|---|
@@ -24,12 +22,12 @@ Same through the MCP bridge (10 calls) | 6.4 ms each |
 `describe`, 20-node scene | 0-6 ms |
 `edit`, 19 ops + save | 12-14 ms |
 `edit`, 38 ops + save | 21-24 ms |
-`check`, 3 scripts in one process | 1.09 s |
+`check`, whole project, one process | 1.09 s |
 `tx` checkpoint / rollback | 8-35 ms / 35 ms |
 `run`, 240 frames | 1.09-1.19 s |
 
-For reference, the same work by spawning the engine per call measured **1,418-1,488 ms** for a
-`--check-only` run and **3,562 ms** for a full-run startup.
+The same work by spawning the engine per call measured **1,418-1,488 ms** for one `--check-only`
+and **3,562 ms** for one full-run startup.
 
 ## Install
 
@@ -39,13 +37,13 @@ run.cmd C:\path\to\YourGame C:\path\to\Godot_v4.7.2-stable_win64.exe
 ```
 
 ```
-AGENTD_READY port=9701 token=6f2a... engine=4.7.2.stable project=C:/path/to/YourGame
+AGENTD_READY port=9701 token=6f2a... read_only=false engine=4.7.2.stable project=C:/Games/Demo
 ```
 
 ## MCP client
 
-`mcp/mcp_bridge.py` is stdlib only - nothing to install. It is verified against the reference
-client in `mcp/test_mcp.py`:
+`mcp/mcp_bridge.py` is stdlib only - nothing to install. Verified against the reference client in
+`mcp/test_mcp.py`.
 
 ```json
 {
@@ -59,39 +57,52 @@ client in `mcp/test_mcp.py`:
 }
 ```
 
-Tools: `godot_ping` `godot_describe` `godot_query` `godot_edit` `godot_check` `godot_run`
-`godot_tx`.
+Tools: `godot_ping` `godot_describe` `godot_query` `godot_edit` `godot_read` `godot_write`
+`godot_check` `godot_run` `godot_tx`.
+Plus read-only scene resources (`godot://scene/<path>`) and three prompts: `build_player`,
+`add_collision`, `fix_errors`.
 
-## The six verbs
+## Verbs
 
 | Verb | Does |
 |---|---|
-`describe` | scene tree with stable handles - path, class, position, layers, script, groups |
-`query` | filter by type prefix, name substring, or field presence |
-`edit` | batched ops, optional `dry_run`, returns a diff; nothing is saved if any op fails |
-`check` | parse/type errors with `file:line`, every script in one process |
-`run` | headless N frames at fixed 60 fps, classified output |
+`ping` | liveness, engine version, project path, counts |
+`describe` | scene tree with stable handles; `offset`/`limit` paging |
+`query` | filter by type prefix, name substring, field presence, or `where: {"layers": ">=4"}` |
+`edit` | batched ops, optional `dry_run`, `save_as`, returns a diff; nothing is saved if any op fails |
+`read` | text file as paged lines |
+`write` | `overwrite` / `append` / `patch`, where patch refuses unless the anchor matches `expect` times |
+`check` | parse/type errors with `file:line`; whole project in one process |
+`run` | headless N frames, classified output; `physics: true` returns body positions and velocities |
 `tx` | `checkpoint` / `rollback` / `list` over `.tscn` and `.gd` |
 
 ### `edit` ops
 
-`add_node` `set_prop` `remove_node` `rename` `set_resource` `set_script` `connect` `add_group`
+`add_node` `set_prop` `remove_node` `rename` `reparent` `duplicate_node` `instance_node`
+`set_resource` `set_texture` `set_cell` `set_script` `connect` `disconnect` `add_group`
 
-- `set_resource` instantiates a `Resource` (`Shape3D`, `Mesh`, `Material`) and assigns it to a
-  property. Plain JSON cannot carry a Resource, so this is how collision, meshes and materials
-  exist at all.
-- `connect` checks that the signal exists, the method exists and the arity is satisfiable before
-  wiring, then connects with `CONNECT_PERSIST`.
-- Scenes are written with `PackedScene.pack()` + `ResourceSaver.save()` rather than by generating
-  `.tscn` text, so the file is produced by the engine's own serialiser.
+- `set_resource` instantiates a `Resource` (`Shape3D`, `Mesh`, `Material`) and assigns it. Plain JSON
+  cannot carry a Resource, so this is how collision, meshes and materials exist at all. Presets:
+  `standard_material` `unshaded_material` `box_shape` `sphere_shape` `capsule_shape`
+  `cylinder_shape` `box_mesh` `sphere_mesh`.
+- `connect` checks the signal, the method and the arity before wiring, then connects with
+  `CONNECT_PERSIST`.
+- `instance_node` materialises the subtree by default so child edits persist; `link: true` keeps
+  the reference instead.
+- Scenes are written with `PackedScene.pack()` + `ResourceSaver.save()`, never by generating
+  `.tscn` text.
 
-Full spec: [`docs/protocol.md`](docs/protocol.md)
+Full spec: [`docs/protocol.md`](docs/protocol.md) - design: [`docs/architecture.md`](docs/architecture.md) -
+recipes: [`docs/cookbook.md`](docs/cookbook.md)
 
-## Example
+## Examples
 
 `examples/build_game.py` builds **Coin Rush** - floor, auto-running player, camera rig, HUD and
-three coin pickups - from an empty `Node3D` in a **single `edit` call of 38 ops**, then checks the
+three coins - from an empty `Node3D` in a **single `edit` call of 38 ops**, then checks the
 scripts, plays 420 headless frames and asserts the score.
+
+`examples/verify_cookbook.py` executes the recipes in `docs/cookbook.md` and asserts what they
+promise, including *the player lands on the floor*.
 
 ```bat
 set GODOT_EXE=C:\path\to\Godot_v4.7.2-stable_win64.exe
@@ -109,26 +120,23 @@ OK   official runtime loads it: LOAD_OK nodes=20
 PASS
 ```
 
-Only three ten-line scripts are written by hand, which is what an agent does with its own file
-tools.
-
 ## Checks
 
-53 assertions, all passing on the configuration above:
+111 assertions, all passing on the configuration above:
 
 | Suite | Checks |
 |---|---|
 `daemon/test_agentd.py` | 16 |
-`mcp/test_mcp.py` | 11 |
+`daemon/test_ops.py` | 18 |
+`daemon/test_features.py` | 24 |
 `daemon/test_robustness.py` | 19 |
+`mcp/test_mcp.py` | 16 |
 `examples/build_game.py` | 7 |
+`examples/verify_cookbook.py` | 11 |
 
 ```bat
 set GODOT_EXE=C:\path\to\Godot_v4.7.2-stable_win64.exe
-python daemon\test_agentd.py
-python mcp\test_mcp.py
-python daemon\test_robustness.py .
-python examples\build_game.py
+python .github\run_suites.py
 ```
 
 ## Security
@@ -138,14 +146,15 @@ token.
 
 - binds `127.0.0.1` only, hard-coded
 - per-session token on every request
-- `edit` refuses paths outside the project
+- every file verb is confined to `res://`
+- `AGENTD_READ_ONLY=1` refuses `edit`, `write` and `run`
+- JSONL audit log of every mutating call
 
 Read [`SECURITY.md`](SECURITY.md).
 
 ## Not implemented
 
-No scene instancing (`instance_node`), no file writing, no editor UI automation, one project per
-daemon, `run` and `check` block the session, no lock for concurrent editors, no `--read-only`.
-See [`ROADMAP.md`](ROADMAP.md).
+No editor UI automation, one project per daemon, no lock for concurrent editors, no LSP client, no
+C++ engine patch. See [`ROADMAP.md`](ROADMAP.md) for what is blocked and why.
 
 MIT.

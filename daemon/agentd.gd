@@ -25,28 +25,47 @@ var _tx: Array = []
 var _godot: String = ""
 var _project: String = ""
 var _token: String = ""
+var _read_only: bool = false
+var _audit_path: String = "user://agentd_audit.jsonl"
+var _scene_cache: Dictionary = {}
+var _rl_count: int = 0
+const RL_MAX := 500            # requests per second, per daemon (AGENTD_RL_MAX overrides)
+var _rl_window: int = 0
+var _rl_max: int = RL_MAX
+const AUDIT_PATH := "user://agentd_audit.jsonl"
 
 
 func _initialize() -> void:
 	_project = ProjectSettings.globalize_path("res://").trim_suffix("/")
 	_godot = OS.get_executable_path()
+	_read_only = OS.get_environment("AGENTD_READ_ONLY") == "1"
+	if OS.get_environment("AGENTD_AUDIT") != "":
+		_audit_path = OS.get_environment("AGENTD_AUDIT")
+	if OS.get_environment("AGENTD_RL_MAX") != "":
+		_rl_max = maxi(int(OS.get_environment("AGENTD_RL_MAX")), 1)
 	_token = _make_token()
-	# A previous run may have died before deleting its scan probe.
-	if FileAccess.file_exists("res://agentd/_scan.gd"):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path("res://agentd/_scan.gd"))
+	# A previous run may have died before deleting its probe.
+	for stale in ["res://agentd/_scan.gd", "res://agentd/_probe.gd"]:
+		if FileAccess.file_exists(stale):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(stale))
 	var err: int = _server.listen(PORT, BIND)
 	if err != OK:
 		print("AGENTD_FAIL listen=%d" % err)
 		quit(1)
 		return
-	print("AGENTD_READY port=%d token=%s engine=%s project=%s" % [
-		PORT, _token, Engine.get_version_info().string, _project])
+	print("AGENTD_READY port=%d token=%s read_only=%s engine=%s project=%s" % [
+		PORT, _token, str(_read_only), Engine.get_version_info().string, _project])
 
 
 func _make_token() -> String:
 	var env: String = OS.get_environment("AGENTD_TOKEN")
 	if env != "":
 		return env
+	var file: String = OS.get_environment("AGENTD_TOKEN_FILE")
+	if file != "" and FileAccess.file_exists(file):
+		return FileAccess.get_file_as_string(file).strip_edges()
+	if FileAccess.file_exists("res://agentd/token"):
+		return FileAccess.get_file_as_string("res://agentd/token").strip_edges()
 	if OS.get_environment("AGENTD_NO_TOKEN") == "1":
 		return ""
 	var rng := RandomNumberGenerator.new()
@@ -55,6 +74,42 @@ func _make_token() -> String:
 	for i in 24:
 		raw += "0123456789abcdef"[rng.randi_range(0, 15)]
 	return raw
+
+
+## Fixed-window rate limit. A runaway client is throttled, not disconnected.
+func _rate_ok() -> bool:
+	var now: int = Time.get_ticks_msec()
+	if now - _rl_window >= 1000:
+		_rl_window = now
+		_rl_count = 0
+	_rl_count += 1
+	return _rl_count <= _rl_max
+
+
+## Append-only JSONL of every mutating call. Best effort: a failure to log never fails the call.
+func _audit(verb: String, request: Dictionary, result: Dictionary) -> void:
+	var fa: FileAccess = FileAccess.open(_audit_path, FileAccess.READ_WRITE)
+	if fa == null:
+		fa = FileAccess.open(_audit_path, FileAccess.WRITE)
+	if fa == null:
+		return
+	fa.seek_end()
+	fa.store_line(JSON.stringify({"t": Time.get_unix_time_from_system(), "verb": verb,
+		"request": request, "result": result}))
+	fa.close()
+
+
+## Scenes are re-read only when their bytes change. A modification time alone is not enough:
+## timestamps have one-second resolution, so a rollback or an external write inside the same
+## second would silently serve a stale scene.
+func _load_scene(path: String) -> PackedScene:
+	var stamp: String = FileAccess.get_md5(path)
+	if _scene_cache.has(path) and String(_scene_cache[path]["stamp"]) == stamp:
+		return _scene_cache[path]["ps"]
+	var ps: PackedScene = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene
+	if ps != null:
+		_scene_cache[path] = {"stamp": stamp, "ps": ps}
+	return ps
 
 
 ## Loopback-only by construction. A request must carry the session token.
@@ -111,6 +166,8 @@ func _handle_line(line: String) -> String:
 	var id: Variant = req.get("id", null)
 	if not _authorized(req):
 		return _err(id, -32001, "unauthorized: missing or wrong token")
+	if not _rate_ok():
+		return _err(id, -32002, "rate limit exceeded (%d/s)" % _rl_max)
 	var method: String = str(req.get("method", ""))
 	var params_v: Variant = req.get("params", {})
 	if typeof(params_v) != TYPE_DICTIONARY:
@@ -130,6 +187,10 @@ func _handle_line(line: String) -> String:
 			result = _check(params)
 		"run":
 			result = _run(params)
+		"read":
+			result = _read_file(params)
+		"write":
+			result = _write_file(params)
 		"tx":
 			result = _tx_cmd(params)
 		"shutdown":
@@ -162,17 +223,27 @@ func _describe(params: Dictionary) -> Dictionary:
 		scene = str(ProjectSettings.get_setting("application/run/main_scene", ""))
 	if scene == "":
 		return {"ok": false, "error": "no scene given and run/main_scene is unset"}
-	var ps: PackedScene = ResourceLoader.load(scene, "", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene
+	var ps: PackedScene = _load_scene(scene)
 	if ps == null:
 		return {"ok": false, "error": "cannot load '%s'" % scene}
 	var root: Node = ps.instantiate()
+	var extra_v: Variant = params.get("props", [])
+	var extra: Array = extra_v if typeof(extra_v) == TYPE_ARRAY else []
 	var nodes: Array = []
-	_walk(root, root, scene, nodes)
+	_walk(root, root, scene, nodes, extra)
 	root.free()
-	return {"ok": true, "scene": scene, "count": nodes.size(), "nodes": nodes}
+	var total: int = nodes.size()
+	var offset: int = maxi(int(params.get("offset", 0)), 0)
+	var limit: int = maxi(int(params.get("limit", 0)), 0)
+	var page: Array = nodes
+	if offset > 0 or limit > 0:
+		var end: int = total if limit == 0 else mini(offset + limit, total)
+		page = nodes.slice(offset, end)
+	return {"ok": true, "scene": scene, "count": total, "returned": page.size(),
+		"offset": offset, "nodes": page}
 
 
-func _walk(node: Node, root: Node, scene: String, out: Array) -> void:
+func _walk(node: Node, root: Node, scene: String, out: Array, extra: Array = []) -> void:
 	var path: String = "." if node == root else String(root.get_path_to(node))
 	var entry: Dictionary = {"h": _handle_for(scene, path), "p": path,
 		"t": node.get_class(), "n": String(node.name)}
@@ -189,9 +260,30 @@ func _walk(node: Node, root: Node, scene: String, out: Array) -> void:
 	var groups: Array = node.get_groups()
 	if not groups.is_empty():
 		entry["groups"] = groups
+	for k in extra:
+		var key: String = String(k)
+		if key in node:
+			entry[key] = _jsonable(node.get(key))
 	out.append(entry)
 	for child in node.get_children():
-		_walk(child, root, scene, out)
+		_walk(child, root, scene, out, extra)
+
+
+## Anything a script variable can hold, reduced to something JSON can carry.
+func _jsonable(v: Variant) -> Variant:
+	match typeof(v):
+		TYPE_INT, TYPE_FLOAT, TYPE_BOOL, TYPE_STRING:
+			return v
+		TYPE_STRING_NAME:
+			return String(v)
+		TYPE_VECTOR3:
+			return _vec(v)
+		TYPE_VECTOR2:
+			return _vec2(v)
+		TYPE_COLOR:
+			var c: Color = v
+			return [c.r, c.g, c.b, c.a]
+	return str(v)
 
 
 func _query(params: Dictionary) -> Dictionary:
@@ -201,6 +293,10 @@ func _query(params: Dictionary) -> Dictionary:
 	var type_filter: String = str(params.get("type", ""))
 	var name_filter: String = str(params.get("name", "")).to_lower()
 	var has_prop: String = str(params.get("has", ""))
+	var where: Variant = params.get("where", {})
+	if typeof(where) != TYPE_DICTIONARY:
+		return _fail("E_ARG", "where must be an object")
+	var wanted: Dictionary = where
 	var hits: Array = []
 	for e in base["nodes"]:
 		if type_filter != "" and not String(e["t"]).begins_with(type_filter):
@@ -209,51 +305,116 @@ func _query(params: Dictionary) -> Dictionary:
 			continue
 		if has_prop != "" and not e.has(has_prop):
 			continue
+		var skip: bool = false
+		for k in wanted.keys():
+			if not e.has(k) or not _match(String(wanted[k]), e[k]):
+				skip = true
+				break
+		if skip:
+			continue
 		hits.append(e)
 	return {"ok": true, "scene": base["scene"], "matched": hits.size(), "nodes": hits}
 
 
+## Compare a node property against an expected expression such as ">0", "<=1.5", "==true"
+## or a bare literal for equality. Everything is compared as text so it works for any type.
+func _match(expr: String, actual: Variant) -> bool:
+	var ops := [">=", "<=", "!=", "==", ">", "<"]
+	for i in ops.size():
+		var op: String = ops[i]
+		if not expr.begins_with(op):
+			continue
+		var rhs: String = expr.substr(op.length()).strip_edges()
+		var lnum: Variant = _as_number(actual)
+		var rnum: Variant = _as_number(rhs)
+		if lnum == null or rnum == null:
+			if op == "==":
+				return _as_text(actual) == rhs
+			if op == "!=":
+				return _as_text(actual) != rhs
+			return false
+		match op:
+			">": return float(lnum) > float(rnum)
+			"<": return float(lnum) < float(rnum)
+			">=": return float(lnum) >= float(rnum)
+			"<=": return float(lnum) <= float(rnum)
+			"==": return is_equal_approx(float(lnum), float(rnum))
+			"!=": return not is_equal_approx(float(lnum), float(rnum))
+		return false
+	return _as_text(actual) == expr.strip_edges()
+
+
+func _as_text(v: Variant) -> String:
+	if typeof(v) == TYPE_BOOL:
+		return "true" if bool(v) else "false"
+	return str(v)
+
+
+func _as_number(v: Variant) -> Variant:
+	match typeof(v):
+		TYPE_INT, TYPE_FLOAT:
+			return float(v)
+		TYPE_STRING:
+			var s: String = String(v).strip_edges()
+			return float(s) if s.is_valid_float() or s.is_valid_int() else null
+	return null
+
+
 func _edit(params: Dictionary) -> Dictionary:
+	if _read_only:
+		return _fail("E_READ_ONLY", "daemon started with AGENTD_READ_ONLY=1")
 	var scene: String = str(params.get("scene", ""))
 	var ops_v: Variant = params.get("ops", [])
 	if typeof(ops_v) != TYPE_ARRAY:
-		return {"ok": false, "error": "ops must be an array"}
+		return _fail("E_ARG", "ops must be an array")
 	var ops: Array = ops_v
 	var dry: bool = bool(params.get("dry_run", false))
+	var save_as: String = str(params.get("save_as", ""))
 	if scene == "":
-		return {"ok": false, "error": "scene required"}
+		return _fail("E_ARG", "scene required")
 	if ops.is_empty():
-		return {"ok": false, "error": "ops required"}
-	var ps: PackedScene = ResourceLoader.load(scene, "", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene
+		return _fail("E_ARG", "ops required")
+	if save_as != "" and not save_as.begins_with("res://"):
+		return _fail("E_PATH", "save_as must be inside the project")
+	var ps: PackedScene = _load_scene(scene)
 	if ps == null:
-		return {"ok": false, "error": "cannot load '%s'" % scene}
+		return _fail("E_LOAD", "cannot load '%s'" % scene)
 
 	var root: Node = ps.instantiate()
 	var before: Dictionary = _fingerprint(root)
 	var applied: Array = []
 	for op in ops:
 		var r: Dictionary = _apply_op(root, op)
+		if not bool(r.get("ok", false)) and not r.has("code"):
+			r["code"] = _code_for(str(r.get("error", "")))
 		applied.append(r)
 		if not bool(r.get("ok", false)):
 			root.free()
-			return {"ok": false, "failed_at": r, "applied": applied}
+			_audit("edit", {"scene": scene, "ops": ops.size()}, {"ok": false,
+				"code": r.get("code"), "error": r.get("error")})
+			return {"ok": false, "code": r.get("code", "E_UNKNOWN"),
+				"failed_at": r, "applied": applied}
 	var after: Dictionary = _fingerprint(root)
 	var diff: Array = _diff(before, after)
+	var target: String = save_as if save_as != "" else scene
 
 	if not dry:
 		var packed := PackedScene.new()
 		var perr: int = packed.pack(root)
 		if perr != OK:
 			root.free()
-			return {"ok": false, "error": "pack failed (%d)" % perr, "applied": applied}
-		var serr: int = ResourceSaver.save(packed, scene)
+			return _fail("E_SAVE", "pack failed (%d)" % perr)
+		var serr: int = ResourceSaver.save(packed, target)
 		if serr != OK:
 			root.free()
-			return {"ok": false, "error": "save failed (%d): %s" % [serr, error_string(serr)],
-				"applied": applied}
+			return _fail("E_SAVE", "save failed (%d): %s" % [serr, error_string(serr)])
+		_scene_cache.erase(target)
+		_scene_cache.erase(scene)
 	root.free()
-	return {"ok": true, "scene": scene, "dry_run": dry, "applied": applied,
-		"diff": diff, "handles": _handles.size()}
+	_audit("edit", {"scene": scene, "target": target, "ops": ops.size(), "dry_run": dry},
+		{"ok": true, "changes": diff.size()})
+	return {"ok": true, "scene": scene, "saved_to": target, "dry_run": dry,
+		"applied": applied, "diff": diff, "handles": _handles.size()}
 
 
 func _apply_op(root: Node, op: Variant) -> Dictionary:
@@ -318,18 +479,73 @@ func _apply_op(root: Node, op: Variant) -> Dictionary:
 			if prop == "" or not (prop in host):
 				return {"ok": false, "error": "property '%s' not on %s" % [prop, host]}
 			var rtype: String = str(o.get("type", ""))
+			var rprops: Variant = o.get("props", {})
+			var preset: String = str(o.get("preset", ""))
+			if preset != "":
+				var pr: Dictionary = _preset(preset, o)
+				if pr.is_empty():
+					return {"ok": false, "error": "unknown preset: %s" % preset}
+				rtype = String(pr["type"])
+				rprops = pr["props"]
 			if not ClassDB.class_exists(rtype):
 				return {"ok": false, "error": "unknown resource type: %s" % rtype}
 			var made: Object = ClassDB.instantiate(rtype)
 			if made == null or not (made is Resource):
 				return {"ok": false, "error": "%s is not a Resource" % rtype}
 			var res: Resource = made
-			var rs: Dictionary = _set_props(res, o.get("props", {}))
+			var rs: Dictionary = _set_props(res, rprops)
 			if not rs.get("ok", false):
 				return rs
 			host.set(prop, res)
 			return {"ok": true, "op": kind, "path": String(root.get_path_to(host)),
-				"prop": prop, "type": rtype, "set": rs.get("set", [])}
+				"prop": prop, "type": rtype, "preset": preset, "set": rs.get("set", [])}
+		"set_texture":
+			var tnode := _find(root, str(o.get("node", ".")))
+			if tnode == null:
+				return {"ok": false, "error": "node not found: %s" % o.get("node", "")}
+			var tprop: String = str(o.get("prop", "texture"))
+			if not (tprop in tnode):
+				return {"ok": false, "error": "property '%s' not on %s" % [tprop, tnode]}
+			var img: String = str(o.get("image", ""))
+			if not img.begins_with("res://"):
+				return {"ok": false, "error": "image must be a res:// path"}
+			var tex: Texture2D = load(img) as Texture2D
+			var imported: bool = false
+			if tex == null and FileAccess.file_exists(img):
+				# A freshly dropped asset has no import step yet; one import pass fixes that.
+				var iout: Array = []
+				OS.execute(_godot, ["--headless", "--path", _project, "--import"], iout, true)
+				tex = load(img) as Texture2D
+				imported = true
+			if tex == null:
+				return {"ok": false, "code": "E_LOAD",
+					"error": "cannot load image '%s' - is it a texture Godot can import?" % img}
+			tnode.set(tprop, tex)
+			return {"ok": true, "op": kind, "path": String(root.get_path_to(tnode)),
+				"prop": tprop, "image": img, "imported": imported}
+		"set_cell":
+			# GridMap cells take an int index into a MeshLibrary, so this is the only way to
+			# place tiles without shipping the library through JSON.
+			var gnode := _find(root, str(o.get("node", "")))
+			if gnode == null:
+				return {"ok": false, "error": "node not found: %s" % o.get("node", "")}
+			if not (gnode is GridMap):
+				return {"ok": false, "error": "%s is not a GridMap" % gnode}
+			var gm: GridMap = gnode
+			var cell := Vector3i(int(o.get("x", 0)), int(o.get("y", 0)), int(o.get("z", 0)))
+			var item: int = int(o.get("item", -1))
+			var orient: int = int(o.get("orientation", 0))
+			if item < 0:
+				gm.set_cell_item(cell, GridMap.INVALID_CELL_ITEM)
+			else:
+				var lib: MeshLibrary = gm.mesh_library
+				if lib == null:
+					return {"ok": false, "error": "GridMap has no mesh_library"}
+				if lib.get_item_list().find(item) < 0:
+					return {"ok": false, "error": "item %d not in mesh_library" % item}
+				gm.set_cell_item(cell, item, orient)
+			return {"ok": true, "op": kind, "path": String(root.get_path_to(gnode)),
+				"cell": [cell.x, cell.y, cell.z], "item": item}
 		"set_script":
 			var snode := _find(root, str(o.get("node", ".")))
 			if snode == null:
@@ -385,15 +601,141 @@ func _apply_op(root: Node, op: Variant) -> Dictionary:
 		"add_group":
 			var gnode := _find(root, str(o.get("node", ".")))
 			if gnode == null:
-				return {"ok": false, "error": "node not found: %s" % o.get("node", "")}
+				return _fail("E_NO_NODE", "node not found: %s" % o.get("node", ""))
 			var grp: String = str(o.get("group", ""))
 			if grp == "":
-				return {"ok": false, "error": "group required"}
+				return _fail("E_ARG", "group required")
 			gnode.add_to_group(grp, true)
 			return {"ok": true, "op": kind,
 				"path": String(root.get_path_to(gnode)), "group": grp}
+		"instance_node":
+			# Place another .tscn inside this scene. Ownership must be fixed recursively or the
+			# instanced subtree is dropped the moment the scene is packed.
+			var iparent := _find(root, str(o.get("parent", ".")))
+			if iparent == null:
+				return _fail("E_NO_NODE", "parent not found: %s" % o.get("parent", ""))
+			var iscene: String = str(o.get("scene", ""))
+			var ips: PackedScene = load(iscene) as PackedScene
+			if ips == null:
+				return _fail("E_LOAD", "cannot load scene '%s'" % iscene)
+			var inst: Node = ips.instantiate()
+			if inst == null:
+				return _fail("E_LOAD", "instantiate failed: %s" % iscene)
+			if o.has("name"):
+				inst.name = str(o.get("name", inst.name))
+			iparent.add_child(inst)
+			# default: materialise the subtree so child edits survive a reload.
+			# link=true keeps the reference and leaves the prefab's children alone.
+			if not bool(o.get("link", false)):
+				_unlink(inst)
+			inst.owner = root
+			_own(inst, root)
+			return {"ok": true, "op": kind, "path": String(root.get_path_to(inst)),
+				"scene": iscene, "linked": bool(o.get("link", false)),
+				"nodes": _count_nodes(inst)}
+		"duplicate_node":
+			var src := _find(root, str(o.get("node", "")))
+			if src == null:
+				return _fail("E_NO_NODE", "node not found: %s" % o.get("node", ""))
+			if src == root:
+				return _fail("E_ARG", "cannot duplicate the scene root")
+			var dup: Node = src.duplicate()
+			if o.has("name"):
+				dup.name = str(o.get("name", dup.name))
+			src.get_parent().add_child(dup)
+			_unlink(dup)
+			dup.owner = root
+			_own(dup, root)
+			return {"ok": true, "op": kind, "path": String(root.get_path_to(dup)),
+				"from": String(root.get_path_to(src)), "nodes": _count_nodes(dup)}
+		"reparent":
+			var rn := _find(root, str(o.get("node", "")))
+			var np := _find(root, str(o.get("parent", ".")))
+			if rn == null or np == null:
+				return _fail("E_NO_NODE", "node or parent not found")
+			if rn == root:
+				return _fail("E_ARG", "cannot reparent the scene root")
+			if rn.is_ancestor_of(np):
+				return _fail("E_ARG", "cannot reparent a node into its own descendant")
+			rn.reparent(np, bool(o.get("keep_global", false)))
+			_own(rn, root)
+			return {"ok": true, "op": kind, "path": String(root.get_path_to(rn)),
+				"parent": String(root.get_path_to(np))}
+		"disconnect":
+			var df := _find(root, str(o.get("from", "")))
+			var dt := _find(root, str(o.get("to", "")))
+			if df == null or dt == null:
+				return _fail("E_NO_NODE", "from/to node not found")
+			var dsig: String = str(o.get("signal", ""))
+			var dmeth: String = str(o.get("method", ""))
+			var dcall := Callable(dt, dmeth)
+			if not df.is_connected(dsig, dcall):
+				return _fail("E_NOT_CONNECTED", "%s is not connected to %s" % [dsig, dmeth])
+			df.disconnect(dsig, dcall)
+			return {"ok": true, "op": kind, "signal": dsig, "method": dmeth}
 		_:
-			return {"ok": false, "error": "unknown op '%s'" % kind}
+			return _fail("E_OP", "unknown op '%s'" % kind)
+
+
+func _fail(code: String, message: String) -> Dictionary:
+	return {"ok": false, "code": code, "error": message}
+
+
+func _own(node: Node, root: Node) -> void:
+	# Never descend into a linked instance: its children already live in the referenced
+	# .tscn, and packing them here serialises them twice so they double on every load.
+	if not node.scene_file_path.is_empty() and node != root:
+		return
+	for ch in node.get_children():
+		ch.owner = root
+		_own(ch, root)
+
+
+## Recursively drop the link to a source .tscn so the subtree becomes plain local nodes.
+## Packed scenes only support true overrides from the editor, so a headless duplicate of a
+## linked instance would otherwise re-add the prefab's children on top of its own copy.
+func _unlink(node: Node) -> void:
+	node.scene_file_path = ""
+	for ch in node.get_children():
+		_unlink(ch)
+
+
+func _count_nodes(node: Node) -> int:
+	var n: int = 1
+	for ch in node.get_children():
+		n += _count_nodes(ch)
+	return n
+
+
+## Stable machine codes for op failures. Derived once here so every error reply carries one.
+func _code_for(message: String) -> String:
+	if message.contains("parent not found") or message.contains("node not found") \
+			or message.contains("from/to node not found"):
+		return "E_NO_NODE"
+	if message.contains("unknown node type") or message.contains("unknown resource type") \
+			or message.contains("is not a Resource"):
+		return "E_TYPE"
+	if message.contains("has no property") or message.contains("not on "):
+		return "E_PROP"
+	if message.contains("arity"):
+		return "E_ARITY"
+	if message.contains("has no signal"):
+		return "E_NO_SIGNAL"
+	if message.contains("has no method"):
+		return "E_NO_METHOD"
+	if message.contains("not connected"):
+		return "E_NOT_CONNECTED"
+	if message.contains("cannot load scene") or message.contains("instantiate failed") \
+			or message.contains("cannot load script"):
+		return "E_LOAD"
+	if message.contains("pack failed") or message.contains("save failed"):
+		return "E_SAVE"
+	if message.contains("unknown op"):
+		return "E_OP"
+	if message.contains("must be") or message.contains("required") \
+			or message.contains("cannot ") or message.contains("refusing"):
+		return "E_ARG"
+	return "E_UNKNOWN"
 
 
 func _find(root: Node, path: String) -> Node:
@@ -407,6 +749,46 @@ func has_method_on(obj: Object, method_name: String) -> bool:
 		if String(m["name"]) == method_name:
 			return true
 	return false
+
+
+## Short, model-friendly names for the resources that come up constantly, so a caller never
+## has to know Godot's exact class or property spelling.
+func _preset(name: String, o: Dictionary) -> Dictionary:
+	match name:
+		"standard_material":
+			var mat: Dictionary = {}
+			if o.has("albedo"):
+				mat["albedo_color"] = o["albedo"]
+			for k in ["roughness", "metallic"]:
+				if o.has(k):
+					mat[k] = o[k]
+			if o.has("emission"):
+				mat["emission_enabled"] = true
+				mat["emission"] = o["emission"]
+			if o.has("emission_energy"):
+				mat["emission_energy_multiplier"] = o["emission_energy"]
+			return {"type": "StandardMaterial3D", "props": mat}
+		"unshaded_material":
+			var um: Dictionary = {"shading_mode": 0}
+			if o.has("albedo"):
+				um["albedo_color"] = o["albedo"]
+			return {"type": "StandardMaterial3D", "props": um}
+		"box_shape":
+			return {"type": "BoxShape3D", "props": {"size": o.get("size", [1, 1, 1])}}
+		"sphere_shape":
+			return {"type": "SphereShape3D", "props": {"radius": o.get("radius", 0.5)}}
+		"capsule_shape":
+			return {"type": "CapsuleShape3D", "props": {
+				"radius": o.get("radius", 0.5), "height": o.get("height", 2.0)}}
+		"cylinder_shape":
+			return {"type": "CylinderShape3D", "props": {
+				"radius": o.get("radius", 0.5), "height": o.get("height", 2.0)}}
+		"box_mesh":
+			return {"type": "BoxMesh", "props": {"size": o.get("size", [1, 1, 1])}}
+		"sphere_mesh":
+			return {"type": "SphereMesh", "props": {
+				"radius": o.get("radius", 0.5), "height": o.get("height", 1.0)}}
+	return {}
 
 
 func _set_props(node: Object, props: Variant) -> Dictionary:
@@ -586,8 +968,12 @@ func _err_dict(msg: String) -> Dictionary:
 
 
 func _run(params: Dictionary) -> Dictionary:
+	if _read_only:
+		return _fail("E_READ_ONLY", "daemon started with AGENTD_READ_ONLY=1")
 	var frames: int = int(params.get("frames", 300))
 	var scene: String = str(params.get("scene", ""))
+	if bool(params.get("physics", false)):
+		return _physics_run(scene, frames)
 	var args: Array = ["--headless", "--path", _project,
 		"--quit-after", str(frames), "--fixed-fps", "60"]
 	if scene != "":
@@ -610,6 +996,163 @@ func _run(params: Dictionary) -> Dictionary:
 			printed.append(s)
 	return {"ok": code == 0 and errors.is_empty(), "exit_code": code, "frames": frames,
 		"errors": errors.slice(0, 6), "warnings": warnings.slice(0, 3), "output": printed}
+
+
+## Read a text file inside the project. Returned as numbered lines so a caller can page
+## through a long script without pulling the whole thing into one reply.
+func _read_file(params: Dictionary) -> Dictionary:
+	var path: String = str(params.get("path", ""))
+	if not path.begins_with("res://"):
+		return _fail("E_PATH", "path must start with res://")
+	if not FileAccess.file_exists(path):
+		return _fail("E_NO_FILE", "no such file: %s" % path)
+	var all: PackedStringArray = FileAccess.get_file_as_string(path).split("\n")
+	var offset: int = maxi(int(params.get("offset", 0)), 0)
+	var limit: int = int(params.get("limit", 400))
+	if limit <= 0:
+		limit = 400
+	var slice: Array = []
+	var i: int = offset
+	while i < all.size() and i < offset + limit:
+		slice.append(String(all[i]).replace("\r", ""))
+		i += 1
+	return {"ok": true, "path": path, "total_lines": all.size(), "offset": offset,
+		"returned": slice.size(), "truncated": offset + slice.size() < all.size(),
+		"lines": slice}
+
+
+## Overwrite, append or patch a text file inside the project. Patch mode demands an exact
+## match count so a blind replace can never quietly hit the wrong occurrence.
+func _write_file(params: Dictionary) -> Dictionary:
+	if _read_only:
+		return _fail("E_READ_ONLY", "daemon started with AGENTD_READ_ONLY=1")
+	var path: String = str(params.get("path", ""))
+	if not path.begins_with("res://"):
+		return _fail("E_PATH", "path must start with res://")
+	var mode: String = str(params.get("mode", "overwrite"))
+	var text: String = str(params.get("text", ""))
+	var before: String = FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
+	var after: String = before
+	var replaced: int = 0
+	match mode:
+		"overwrite":
+			after = text
+		"append":
+			after = before + text
+		"patch":
+			var old: String = str(params.get("old", ""))
+			if old == "":
+				return _fail("E_ARG", "patch mode needs 'old'")
+			replaced = before.count(old)
+			var expect: int = int(params.get("expect", 1))
+			if replaced != expect:
+				return _fail("E_PATCH", "'old' matched %d time(s), expected %d" % [replaced, expect])
+			after = before.replace(old, text)
+		_:
+			return _fail("E_ARG", "mode must be one of: overwrite, append, patch")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path).get_base_dir())
+	var fa: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if fa == null:
+		return _fail("E_IO", "cannot write %s" % path)
+	fa.store_string(after)
+	fa.close()
+	_audit("write", {"path": path, "mode": mode, "bytes": after.length()},
+		{"ok": true, "replaced": replaced})
+	return {"ok": true, "path": path, "mode": mode, "replaced": replaced,
+		"bytes": after.length(), "line_delta": after.count("\n") - before.count("\n")}
+
+
+## Step the scene in a probe process and report what physics actually did. A frame count on
+## its own cannot tell you whether the player fell through the floor.
+func _physics_run(scene: String, frames: int) -> Dictionary:
+	var target: String = scene
+	if target == "":
+		target = str(ProjectSettings.get_setting("application/run/main_scene", ""))
+	if target == "":
+		return _fail("E_ARG", "no scene given and run/main_scene is unset")
+	if not ResourceLoader.exists(target):
+		return _fail("E_LOAD", "cannot load '%s'" % target)
+	var probe: String = "res://agentd/_probe.gd"
+	var src: String = """
+extends SceneTree
+
+const SCENE := '%s'
+const FRAMES := %d
+
+var _root: Node
+
+
+func _initialize() -> void:
+	var ps: PackedScene = load(SCENE)
+	if ps == null:
+		print('AGENTD_PHYSICS ' + JSON.stringify({'ok': false, 'error': 'cannot load scene'}))
+		quit(0)
+		return
+	_root = ps.instantiate()
+	get_root().add_child(_root)
+	_step()
+
+
+func _step() -> void:
+	for i in FRAMES:
+		await physics_frame
+	_report()
+	_root.free()
+	quit(0)
+
+
+func _report() -> void:
+	var bodies: Array = []
+	_collect(_root, _root, bodies)
+	print('AGENTD_PHYSICS ' + JSON.stringify({'ok': true, 'frames': FRAMES, 'bodies': bodies}))
+
+
+func _collect(n: Node, root: Node, out: Array) -> void:
+	var path := '.' if n == root else String(root.get_path_to(n))
+	if n is RigidBody3D:
+		var b := n as RigidBody3D
+		out.append({'p': path, 't': 'RigidBody3D', 'pos': _v(b.global_position),
+			'vel': _v(b.linear_velocity), 'contacts': b.get_contact_count(),
+			'monitor': b.contact_monitor, 'sleeping': b.sleeping})
+	elif n is CharacterBody3D:
+		var c := n as CharacterBody3D
+		out.append({'p': path, 't': 'CharacterBody3D', 'pos': _v(c.global_position),
+			'vel': _v(c.velocity), 'floor': c.is_on_floor()})
+	for ch in n.get_children():
+		_collect(ch, root, out)
+
+
+func _v(x: Vector3) -> Array:
+	return [x.x, x.y, x.z]
+""" % [target, frames]
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://agentd"))
+	var fa: FileAccess = FileAccess.open(probe, FileAccess.WRITE)
+	if fa == null:
+		return _fail("E_IO", "cannot write physics probe")
+	fa.store_string(src)
+	fa.close()
+
+	var out: Array = []
+	var code: int = OS.execute(_godot,
+		["--headless", "--path", _project, "--fixed-fps", "60", "--script", probe], out, true)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(probe))
+
+	var report: Dictionary = {}
+	var errors: Array = []
+	for ln in "\n".join(out).split("\n"):
+		var s: String = str(ln).replace("\r", "").strip_edges()
+		if s.begins_with("AGENTD_PHYSICS "):
+			var parsed: Variant = JSON.parse_string(s.substr(15))
+			if typeof(parsed) == TYPE_DICTIONARY:
+				report = parsed
+		elif s.find("SCRIPT ERROR") >= 0 or s.begins_with("ERROR"):
+			errors.append(s)
+	if report.is_empty():
+		return {"ok": false, "code": "E_PROBE", "exit_code": code,
+			"errors": errors.slice(0, 6), "output": "probe produced no report"}
+	return {"ok": bool(report.get("ok", false)), "frames": frames, "scene": target,
+		"exit_code": code, "bodies": report.get("bodies", []),
+		"errors": errors.slice(0, 6)}
 
 
 func _tx_cmd(params: Dictionary) -> Dictionary:

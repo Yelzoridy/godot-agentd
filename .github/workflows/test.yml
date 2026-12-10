@@ -1,0 +1,32 @@
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  suites:
+    name: ${{ matrix.os }} / godot ${{ matrix.godot }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        godot: ["4.7.2"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Godot
+        run: python .github/get_godot.py ${{ matrix.godot }}
+
+      - name: Version
+        run: python -c "import os,subprocess;print(subprocess.run([os.environ['GODOT_EXE'],'--version'],capture_output=True,text=True).stdout.strip())"
+
+      - name: Run suites
+        run: python .github/run_suites.py
+        timeout-minutes: 20

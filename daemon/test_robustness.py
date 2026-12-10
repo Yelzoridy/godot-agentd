@@ -28,6 +28,10 @@ def rec(name, ok, detail=""):
 
 
 def setup():
+    if not (CLONE / "daemon" / "agentd.gd").is_file():
+        sys.exit(f"no agentd.gd under {CLONE}\n"
+                 f"pass a checkout: python test_robustness.py <repo-root>\n"
+                 f"or clone first: git clone <url> {CLONE}")
     if WORK.exists():
         shutil.rmtree(WORK, ignore_errors=True)
     (PROJECT / "agentd").mkdir(parents=True)

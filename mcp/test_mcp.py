@@ -108,7 +108,9 @@ def main():
         t = time.time()
         tl = b.request("tools/list")
         names = [x["name"] for x in (tl or {}).get("result", {}).get("tools", [])]
-        rec("MCP tools/list", len(names) == 7, names, int((time.time() - t) * 1000))
+        want = {"godot_ping", "godot_describe", "godot_query", "godot_edit", "godot_read",
+                "godot_write", "godot_check", "godot_run", "godot_tx"}
+        rec("MCP tools/list", set(names) == want, names, int((time.time() - t) * 1000))
 
         t = time.time()
         r = b.request("tools/call", {"name": "godot_ping", "arguments": {}})
@@ -154,6 +156,47 @@ def main():
         rec("scan check catches error", payload.get("ok") is False and caught,
             payload.get("failures", [])[:1], int((time.time() - t) * 1000))
         (PROJECT / "scripts" / "broken.gd").unlink()
+
+        t = time.time()
+        r = b.request("tools/call", {"name": "godot_write", "arguments": {
+            "path": "res://scripts/from_mcp.gd", "text": "extends Node\nconst A := 1\n"}})
+        w = json.loads(r["result"]["content"][0]["text"])
+        r = b.request("tools/call", {"name": "godot_read",
+                                     "arguments": {"path": "res://scripts/from_mcp.gd"}})
+        rd = json.loads(r["result"]["content"][0]["text"])
+        rec("tools godot_write + godot_read", w.get("ok") is True
+            and "const A := 1" in "\n".join(rd.get("lines", [])),
+            {"write": w.get("ok"), "lines": rd.get("total_lines")},
+            int((time.time() - t) * 1000))
+
+        t = time.time()
+        rl = b.request("resources/list")
+        uris = [x["uri"] for x in (rl or {}).get("result", {}).get("resources", [])]
+        main_uri = next((u for u in uris if u.endswith("scenes/main.tscn")), None)
+        rec("MCP resources/list exposes scenes", main_uri is not None,
+            {"count": len(uris)}, int((time.time() - t) * 1000))
+
+        t = time.time()
+        rr = b.request("resources/read", {"uri": main_uri or "godot://scene/nope.tscn"})
+        body = (rr or {}).get("result", {}).get("contents", [{}])[0].get("text", "")
+        rec("MCP resources/read returns scene text",
+            "node name=" in body, {"chars": len(body)}, int((time.time() - t) * 1000))
+
+        t = time.time()
+        rr = b.request("resources/read", {"uri": "godot://scene/../../../etc/passwd"})
+        rec("MCP resources/read refuses escapes",
+            "error" in (rr or {}), (rr or {}).get("error"), int((time.time() - t) * 1000))
+
+        t = time.time()
+        pl = b.request("prompts/list")
+        pnames = [x["name"] for x in (pl or {}).get("result", {}).get("prompts", [])]
+        pg = b.request("prompts/get", {"name": "build_player",
+                                       "arguments": {"scene": "res://scenes/main.tscn"}})
+        msg = ((pg or {}).get("result", {}).get("messages") or [{}])[0]
+        rec("MCP prompts/list + prompts/get",
+            {"build_player", "add_collision", "fix_errors"} == set(pnames)
+            and "godot_run" in msg.get("content", {}).get("text", ""),
+            pnames, int((time.time() - t) * 1000))
 
         t = time.time()
         r = b.request("tools/call", {"name": "godot_tx",
