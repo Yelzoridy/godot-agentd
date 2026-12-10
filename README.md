@@ -13,25 +13,60 @@ Not verified: other Godot versions, Linux, macOS, named MCP applications, or a s
 driving it. There is **no lock**, so a human editing the same scene in the editor while the daemon
 writes is unsupported. `check` and `run` block the session while they work.
 
-## Numbers
+## Benchmarks
 
-Median of 3-5 repeats on Windows 11, Godot 4.7.2, headless. Full method and reproduction steps:
+Median of 3-5 repeats, Windows 11, Godot 4.7.2, headless. Method, caveats and reproduction:
 [`docs/benchmarks.md`](docs/benchmarks.md).
 
-| Same work, both ways | Spawning a process per call | Warm agentd | Speed-up |
+### Per call, same work both ways
+
+| Operation | Process per call | Warm agentd | Speed-up |
 |---|---|---|---|
-`describe` a 19-node scene | 165 ms | 7 ms | 24x |
-`edit` 1 node + save | 168 ms | 7 ms | 25x |
-`check` 3 scripts | 509 ms | 170 ms | 3x |
+`describe` a 19-node scene | 165 ms | 7 ms | **24x** |
+`query` nodes by class prefix | 166 ms | 7 ms | **24x** |
+`edit` 1 node + save | 168 ms | 7 ms | **25x** |
+`edit` 19 nodes in one batch | 169 ms | 16 ms | **10x** |
+`check` 3 scripts | 509 ms | 170 ms | **3x** |
 `run` 240 frames | 168 ms | 170 ms | **1.0x** |
-8-step mixed session | 1,655 ms | 415 ms | 4x |
+19 nodes, one process each | 3,190 ms | 21 ms | **155x** |
+8-step mixed session | 1,655 ms | 415 ms | **4x** |
 
-That game you just built: **1,089 nodes from 424 ops in 350 ms**. Real projects work too - the
-official demo `3d/platformer` (626 nodes) opens, queries and re-saves cleanly through the daemon.
+Warm engine boot 170 ms, daemon start 524 ms: it repays its start in about **three calls**.
+`run` gets **no** speed-up - it launches a child engine either way.
 
-Warm engine boot 170 ms, daemon start 524 ms, so it repays its start in about three calls.
+### Real projects: official Godot demos
 
-`run` gets **no** speed-up: it launches a child engine either way.
+MIT, pinned to tag `4.7-6ad6167`, downloaded at benchmark time. 600 frames each.
+
+| Demo | Nodes | Scripts | describe | check | run via agentd | one-shot process | edit + `save_as` |
+|---|---|---|---|---|---|---|---|
+`3d/squash_the_creeps` | 37 | 4 | 18 ms | 164 ms | 440 ms | 451 ms | 18 ms |
+`3d/platformer` | 626 | 8 | 81 ms | 166 ms | 813 ms | 824 ms | 162 ms |
+`3d/truck_town` | 25 | 5 | 97 ms | 256 ms | 256 ms | 263 ms | 24 ms |
+`2d/platformer` | 489 | 10 | 55 ms | 162 ms | 534 ms | 542 ms | 123 ms |
+
+Every demo opens, queries, parses and re-saves; `save_as` adds exactly one node each time.
+
+### Building a game through the ops pipeline
+
+"Bench Arena" - floor, auto-walking player, 12 pickups wired to a HUD, 4 chasers, a crate pile -
+built from ops alone, then played headless and asserted.
+
+| Crates | Nodes | Ops | Build | Scene | run via agentd | Score |
+|---|---|---|---|---|---|---|
+27 | 141 | 108 | 107 ms | 24 KB | 256 ms | 12/12 |
+125 | 435 | 206 | 204 ms | 68 KB | 449 ms | 12/12 |
+343 | 1,089 | 424 | 350 ms | 165 KB | 1,558 ms | 12/12 |
+
+**1,089 nodes from 424 ops in 350 ms**, and the game plays itself to a full score with the player on
+the floor and every crate resting at a sane height.
+
+```bat
+set GODOT_EXE=C:\path\to\Godot_v4.7.2-stable_win64_console.exe
+python benchmarks\compare.py --repeats 5              :: per-call table
+python benchmarks\template\bench.py --frames 600      :: official demos
+python benchmarks\game\bench.py --tiers 27,125,343    :: arena, all tiers
+```
 
 ## Install
 
@@ -108,9 +143,7 @@ scripts, plays 420 headless frames and asserts the score.
 `examples/verify_cookbook.py` executes the recipes in `docs/cookbook.md` and asserts what they
 promise, including *the player lands on the floor*.
 
-`benchmarks/game/bench.py` builds **Bench Arena** through the ops pipeline alone - floor, 12 pickups
-wired to a HUD, four chasers and up to 343 stacked crates - then plays it headless and asserts the
-score. `benchmarks/template/bench.py` does the same against the official Godot demo projects.
+`benchmarks/` holds the three harnesses behind the tables above.
 
 ```bat
 set GODOT_EXE=C:\path\to\Godot_v4.7.2-stable_win64.exe
