@@ -29,7 +29,7 @@ PORT = int(os.environ.get("AGENTD_PORT", "9701"))
 TOKEN = os.environ.get("AGENTD_TOKEN", "")
 TIMEOUT = int(os.environ.get("AGENTD_TIMEOUT", "180"))
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 
 
 class Agentd:
