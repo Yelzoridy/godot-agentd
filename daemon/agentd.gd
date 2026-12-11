@@ -1071,10 +1071,30 @@ func _write_file(params: Dictionary) -> Dictionary:
 		return _fail("E_IO", "cannot write %s" % path)
 	fa.store_string(after)
 	fa.close()
-	_audit("write", {"path": path, "mode": mode, "bytes": after.length()},
-		{"ok": true, "replaced": replaced})
-	return {"ok": true, "path": path, "mode": mode, "replaced": replaced,
+	var result: Dictionary = {"ok": true, "path": path, "mode": mode, "replaced": replaced,
 		"bytes": after.length(), "line_delta": after.count("\n") - before.count("\n")}
+	var note: Dictionary = {"ok": true, "replaced": replaced}
+	# The bytes are already on disk, so this is a warning rather than a refusal: a caller may be
+	# assembling one script across several appends, and only the final state has to compile.
+	if path.ends_with(".gd"):
+		result["compiles"] = _script_compiles(path)
+		note["compiles"] = result["compiles"]
+		if not bool(result["compiles"]):
+			result["code"] = "E_PARSE"
+			result["notice"] = "%s was written but does not compile - run check for the message" % path
+	_audit("write", {"path": path, "mode": mode, "bytes": after.length()}, note)
+	return result
+
+
+## Godot's own parser is the cheapest oracle there is: a script that fails to compile still loads
+## as a GDScript object, but reports an empty base type. That answers "is this edit valid?" in about
+## a couple of milliseconds in-process, where `check` needs a full engine boot for the same verdict.
+func _script_compiles(path: String) -> bool:
+	var previous: bool = Engine.print_error_messages
+	Engine.print_error_messages = false
+	var res = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	Engine.print_error_messages = previous
+	return res is Script and str(res.get_instance_base_type()) != ""
 
 
 ## Step the scene in a probe process and report what physics actually did. A frame count on

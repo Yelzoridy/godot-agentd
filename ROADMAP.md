@@ -84,7 +84,7 @@ what they need.
 - [x] `docs/protocol.md`, `docs/architecture.md`, `docs/cookbook.md`
 - [x] `examples/build_game.py` - a whole game in one call, 7 assertions
 - [x] `examples/verify_cookbook.py` - the recipes actually execute, 11 assertions
-- [x] 120 assertions across 8 suites
+- [x] 123 assertions across 8 suites
 
 ### Distribution
 - [x] zero-friction wiring: `install.cmd` writes `<project>/agentd/token`, the bridge finds it from

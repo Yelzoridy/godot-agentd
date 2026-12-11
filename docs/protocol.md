@@ -229,9 +229,24 @@ wrong occurrence. Missing directories are created.
 
 ```json
 {"ok": true, "path": "res://scripts/player.gd", "mode": "patch", "replaced": 1,
- "bytes": 913, "line_delta": 0}
+ "bytes": 913, "line_delta": 0, "compiles": true}
 {"ok": false, "code": "E_PATCH", "error": "'old' matched 0 time(s), expected 1"}
 ```
+
+When `path` ends in `.gd` the daemon asks Godot's parser whether the result compiles: a script that
+fails still loads as an object, but reports an empty base type, so the verdict is a few
+milliseconds of in-process work. `ok` still reports whether the write landed - `compiles: false`
+alongside `ok: true` means the bytes are on disk and broken, which is what you want when a file is
+assembled across several appends:
+
+```json
+{"ok": true, "path": "res://scripts/player.gd", "mode": "overwrite", "replaced": 0,
+ "bytes": 34, "line_delta": 3, "compiles": false, "code": "E_PARSE",
+ "notice": "res://scripts/player.gd was written but does not compile - run check for the message"}
+```
+
+Only the verdict is cheap; the reason and line number still need `check`, which boots a second
+engine.
 
 ## `check`
 
@@ -325,7 +340,8 @@ Transport errors use JSON-RPC codes:
 `-32001` | missing or wrong token |
 `-32002` | rate limit exceeded |
 
-Failed calls return a normal result with `ok: false` and a machine code:
+Failed calls return a normal result with `ok: false` and a machine code - the single exception is
+`E_PARSE`, which rides along with a successful write:
 
 | Code | Meaning |
 |---|---|
@@ -338,6 +354,7 @@ Failed calls return a normal result with `ok: false` and a machine code:
 `E_NO_METHOD` | method does not exist |
 `E_NOT_CONNECTED` | nothing to disconnect |
 `E_LOAD` | scene, script or image could not be loaded |
+`E_PARSE` | a written `.gd` does not compile - reported with `ok: true`, since the write landed |
 `E_SAVE` | pack or save failed |
 `E_OP` | unknown op name |
 `E_PATH` | path is outside the project |

@@ -46,7 +46,8 @@ version_pyproject = re.search(r'version = "([\d.]+)"', read("pyproject.toml")).g
 
 codes = sorted(set(re.findall(r'_fail\("(E_[A-Z_]+)"', gd)
                    + re.findall(r'return "(E_[A-Z_]+)"', gd)
-                   + re.findall(r'"code": "(E_[A-Z_]+)"', gd)))
+                   + re.findall(r'"code": "(E_[A-Z_]+)"', gd)
+                   + re.findall(r'\["code"\] = "(E_[A-Z_]+)"', gd)))
 rpc = sorted(set(re.findall(r'_err\(id, (-\d+)', gd)))
 env_gd = sorted(set(re.findall(r'OS\.get_environment\("([A-Z_]+)"\)', gd)))
 env_bridge = sorted(set(re.findall(r'os\.environ\.get\("([A-Z_]+)"', bridge)))

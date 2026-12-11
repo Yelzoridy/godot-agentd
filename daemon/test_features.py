@@ -154,6 +154,26 @@ def main():
         rec("write patch honours expect", r.get("ok") is False and r.get("code") == "E_PATCH",
             r.get("code"))
 
+        # ---- write reports a script that does not compile, without blocking the write
+        t = time.time()
+        r = c.call("write", {"path": "res://scripts/broken.gd",
+                             "text": "extends Node\n\nfunc broken( -> void:\n"})
+        landed = (PROJECT / "scripts" / "broken.gd").is_file()
+        rec("write flags a script that does not compile",
+            r.get("ok") is True and r.get("compiles") is False and r.get("code") == "E_PARSE"
+            and landed, {"compiles": r.get("compiles"), "code": r.get("code")},
+            int((time.time() - t) * 1000))
+
+        r = c.call("write", {"path": "res://scripts/broken.gd", "mode": "overwrite",
+                             "text": "extends Node\n\nfunc fine() -> void:\n\tpass\n"})
+        rec("write clears the flag once the script compiles",
+            r.get("ok") is True and r.get("compiles") is True and "code" not in r,
+            {"compiles": r.get("compiles"), "code": r.get("code")})
+
+        r = c.call("write", {"path": "res://notes.txt", "text": "hello\n"})
+        rec("write leaves non-scripts unflagged",
+            r.get("ok") is True and "compiles" not in r, r.get("compiles"))
+
         # ---- presets + texture + set_cell
         t = time.time()
         r = c.call("edit", {"scene": "res://scenes/main.tscn", "ops": [

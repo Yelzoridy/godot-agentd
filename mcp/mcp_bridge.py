@@ -29,7 +29,7 @@ PORT = int(os.environ.get("AGENTD_PORT", "9701"))
 TOKEN = os.environ.get("AGENTD_TOKEN", "")
 TIMEOUT = int(os.environ.get("AGENTD_TIMEOUT", "180"))
 
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 
 
 class Agentd:
@@ -146,7 +146,9 @@ TOOLS = [
         "name": "godot_write",
         "description": "Write a text file inside the project. mode=overwrite|append|patch; "
                        "patch replaces old with text and refuses unless it matches expect times, "
-                       "so a blind replace cannot hit the wrong place.",
+                       "so a blind replace cannot hit the wrong place. When the path ends in .gd the "
+                       "result reports compiles=false if the script will not parse - the write still "
+                       "happens, so fix it before running the game.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -249,8 +251,9 @@ def prompt_text(name, args):
             "CollisionShape3D child with set_resource preset=capsule_shape, and a MeshInstance3D "
             "child with set_resource preset=box_mesh.\n"
             "3. godot_write a player.gd extending CharacterBody3D that reads input and calls "
-            "move_and_slide(), then godot_edit set_script on Player.\n"
-            "4. godot_check on the script until it parses.\n"
+            "move_and_slide(). The write answers compiles=true or false by itself - if it is false, "
+            "godot_check for the reason and patch the script until the write says true.\n"
+            "4. Only then godot_edit set_script on Player.\n"
             "5. godot_run with physics=true and frames=120 and report the player's position and "
             "whether it is on the floor. Do not claim it works without that call.")
     if name == "add_collision":

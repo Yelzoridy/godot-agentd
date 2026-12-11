@@ -139,6 +139,31 @@ def main():
             {"op": "instance_node", "parent": ".", "scene": "res://nope.tscn"}]})
         call("unknown verb", "frobnicate", {})
 
+        print("\n--- edit-time validation: does the edit survive the engine's own parser? ---")
+        broken = ("extends CharacterBody3D\n\n\nfunc _physics_process(delta: float) -> void:\n"
+                  "\tvelocity.y -= 9.8\n\tmove_and_slid()\n")
+        call("write: script that won't parse", "write",
+             {"path": "res://scenes/_live_bad.gd", "text": broken},
+             show=lambda r: f"compiles={r.get('compiles')} code={r.get('code')}")
+        call("write: same script, typo fixed", "write",
+             {"path": "res://scenes/_live_bad.gd", "text": broken.replace("slid()", "slide()")},
+             show=lambda r: f"compiles={r.get('compiles')}")
+
+        body = "extends Node\n\n\n" + "".join(
+            f"func f{i}(a: int) -> int:\n\treturn a + {i}\n\n\n" for i in range(40))
+        gd_ms, txt_ms = [], []
+        for _ in range(9):
+            t = time.perf_counter()
+            c.call("write", {"path": "res://scenes/_live_cost.gd", "text": body})
+            gd_ms.append((time.perf_counter() - t) * 1000)
+            t = time.perf_counter()
+            c.call("write", {"path": "res://scenes/_live_cost.txt", "text": body})
+            txt_ms.append((time.perf_counter() - t) * 1000)
+        gd_med, txt_med = sorted(gd_ms[1:])[len(gd_ms[1:]) // 2], sorted(txt_ms[1:])[len(txt_ms[1:]) // 2]
+        print(f"  {'160-line .gd, parse checked':34} {gd_med:7.1f} ms  median of {len(gd_ms) - 1}")
+        print(f"  {'160-line .txt, not checked':34} {txt_med:7.1f} ms  median of {len(txt_ms) - 1}")
+        print(f"  {'so the verdict itself costs':34} {gd_med - txt_med:7.1f} ms")
+
         print("\n--- running the game ---")
         r = call("check", "check", {}, show=lambda r: f"{r.get('checked')} scripts")
         run = call("run 90 frames + physics", "run", {"frames": 90, "physics": True},
@@ -180,6 +205,11 @@ def main():
         except subprocess.TimeoutExpired:
             proc.kill()
         log.close()
+        for leftover in ("_live_bad.gd", "_live_cost.gd", "_live_cost.txt"):
+            try:
+                (project / "scenes" / leftover).unlink()
+            except FileNotFoundError:
+                pass
         shutil.move(str(backup), str(scene))
         print(f"\nscene restored from backup; daemon log at {log_path}")
 

@@ -224,7 +224,7 @@ Plus read-only scene resources (`godot://scene/<path>`) and three prompts: `buil
 `query` | filter by type prefix, name substring, field presence, or `where: {"layers": ">=4"}` |
 `edit` | batched ops, optional `dry_run`, `save_as`, returns a diff; nothing is saved if any op fails |
 `read` | text file as paged lines |
-`write` | `overwrite` / `append` / `patch`, where patch refuses unless the anchor matches `expect` times |
+`write` | `overwrite` / `append` / `patch`, where patch refuses unless the anchor matches `expect` times; a written `.gd` comes back with `compiles: false` if it will not parse |
 `check` | parse/type errors with `file:line`; whole project in one process |
 `run` | headless N frames, classified output; `physics: true` returns body positions and velocities |
 `tx` | `checkpoint` / `rollback` / `list` over `.tscn` and `.gd` |
@@ -277,13 +277,13 @@ PASS
 
 ## Checks
 
-120 assertions, all passing on the configuration above:
+123 assertions, all passing on the configuration above:
 
 | Suite | Checks |
 |---|---|
 `daemon/test_agentd.py` | 16 |
 `daemon/test_ops.py` | 20 |
-`daemon/test_features.py` | 24 |
+`daemon/test_features.py` | 27 |
 `daemon/test_robustness.py` | 19 |
 `mcp/test_mcp.py` | 16 |
 `mcp/test_cli.py` | 7 |
