@@ -311,6 +311,23 @@ whole project.
 
 Snapshots live in memory and die with the daemon.
 
+## `capture`
+
+**params** `{scene?, out?, frames?, width?, height?, driver?, camera?}`
+
+Renders `frames` frames of `scene` in a real renderer process (not `--headless`) and saves a PNG
+to `out` (confined to `res://`, default `res://agentd/capture.png`). Optional `camera`
+(`{pos, look_at, fov?}`) mounts a temporary `Camera3D`. Returns `path`, `abs_path`, `width`,
+`height`, `bytes`, and `non_black_ratio`.
+
+## `project`
+
+**params** `{ops: [Op]}`
+
+Typed `project.godot` operations saved via `ProjectSettings.save()`: `get_setting`, `set_setting`,
+`add_autoload`, `remove_autoload`, `add_input_action`, `remove_input_action`. Read-only daemons
+allow `get_setting` and refuse mutating ops with `E_READ_ONLY`.
+
 ## `shutdown`
 
 Stops the server and quits. Responds `{"ok": true}` first.
@@ -371,9 +388,11 @@ The bridge (`mcp/mcp_bridge.py`) reads these in addition to the daemon's:
 
 | Variable | Effect |
 |---|---|
-`AGENTD_PORT` | default `9701` |
+`AGENTD_PORT` | TCP port (default `9701`), read by both daemon and bridge |
 `AGENTD_TIMEOUT` | socket timeout in seconds, default `180` |
-`AGENTD_PROJECT` | project directory, used to find `agentd/token` |
+`AGENTD_PROJECT` | project directory, used to find `agentd/token` and for autostart |
+`AGENTD_AUTOSTART=1` | lazily launch or restart the headless daemon if not listening |
+`AGENTD_GODOT_EXE` | Godot binary path used when `AGENTD_AUTOSTART=1` |
 `AGENTD_ALLOW_NO_TOKEN=1` | do not warn when no token was found |
 
 ## Environment

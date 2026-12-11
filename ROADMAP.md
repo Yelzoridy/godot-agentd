@@ -8,7 +8,8 @@ what they need.
 ### Core
 - [x] one long-lived process, JSON-RPC over loopback TCP
 - [x] per-session token + hard-coded `127.0.0.1` bind
-- [x] 10 verbs: `ping` `describe` `query` `edit` `read` `write` `check` `run` `tx` `shutdown`
+- [x] 12 verbs: `ping` `describe` `query` `edit` `read` `write` `check` `run` `tx` `capture` `project` `shutdown`
+- [x] `AGENTD_PORT` honored by both daemon and bridge for multi-project setups
 - [x] scenes written with `PackedScene.pack()` + `ResourceSaver.save()`, never hand-built `.tscn`
 - [x] recursive `owner` assignment so added subtrees survive the save
 - [x] verified the saved scene loads in the editor binary (invariant, in `test_agentd.py`)
@@ -39,6 +40,9 @@ what they need.
 - [x] `check` `mode: exact` for per-file exit codes
 - [x] `run` classifies console output (errors, warnings, prints)
 - [x] `run` `physics: true` returns body positions, velocities, contacts and `is_on_floor`
+- [x] `run` `inputs` injects scripted action/key events on specific physics frames
+- [x] `capture` renders a real-renderer PNG screenshot with optional `Camera3D` and `non_black_ratio`
+- [x] `project` typed `project.godot` ops (settings, autoloads, input actions) via `ProjectSettings.save()`
 - [x] shutdown leaks (`ObjectDB instances were leaked`, `resources still in use at exit`) are
       reported as `teardown`, not as gameplay errors - real demos leak on exit
 - [x] unattributed parse errors are reported, not silently dropped
@@ -63,8 +67,9 @@ what they need.
       clients
 
 ### MCP
-- [x] stdlib-only stdio bridge, 9 tools
-- [x] read-only resources: `godot://scene/<path>`, escape-checked
+- [x] stdlib-only stdio bridge, 11 tools
+- [x] `AGENTD_AUTOSTART=1` lazy daemon start & crash recovery in `mcp_bridge.py`
+- [x] read-only `.tscn` scene resources: `godot://scene/<path>`, escape-checked (skips `agentd/`)
 - [x] prompts: `build_player`, `add_collision`, `fix_errors`
 
 ### Benchmarks

@@ -21,13 +21,18 @@ Self-test and config, so a client can be wired without guessing:
 import argparse
 import json
 import os
+import shutil
 import socket
+import subprocess
 import sys
+import time
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("AGENTD_PORT", "9701"))
 TOKEN = os.environ.get("AGENTD_TOKEN", "")
 TIMEOUT = int(os.environ.get("AGENTD_TIMEOUT", "180"))
+AUTOSTART = os.environ.get("AGENTD_AUTOSTART", "") == "1"
+GODOT_EXE = os.environ.get("AGENTD_GODOT_EXE", "")
 
 VERSION = "0.4.3"
 
@@ -38,13 +43,75 @@ class Agentd:
         self.buf = b""
         self._id = 0
 
+    def _close(self):
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+            self.sock = None
+            self.buf = b""
+
+    def _autostart(self):
+        global TOKEN
+        proj = os.environ.get("AGENTD_PROJECT", "").strip()
+        if not proj:
+            cur = os.path.abspath(os.getcwd())
+            for _ in range(10):
+                if os.path.isfile(os.path.join(cur, "project.godot")):
+                    proj = cur
+                    break
+                parent = os.path.dirname(cur)
+                if parent == cur:
+                    break
+                cur = parent
+        if not proj or not os.path.isfile(os.path.join(proj, "project.godot")):
+            raise RuntimeError("AGENTD_AUTOSTART=1 requires AGENTD_PROJECT pointing to a Godot project")
+        if not GODOT_EXE or not os.path.isfile(GODOT_EXE):
+            raise RuntimeError("AGENTD_AUTOSTART=1 requires AGENTD_GODOT_EXE pointing to Godot")
+        agentd_dir = os.path.join(proj, "agentd")
+        os.makedirs(agentd_dir, exist_ok=True)
+        daemon_dst = os.path.join(agentd_dir, "agentd.gd")
+        if not os.path.isfile(daemon_dst):
+            daemon_src = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "daemon", "agentd.gd"))
+            if os.path.isfile(daemon_src):
+                shutil.copyfile(daemon_src, daemon_dst)
+        env = os.environ.copy()
+        env["AGENTD_PORT"] = str(PORT)
+        log_path = os.path.join(agentd_dir, "autostart.log")
+        log_f = open(log_path, "wb")
+        kwargs = {"stdout": log_f, "stderr": subprocess.STDOUT, "env": env}
+        if os.name == "nt":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        else:
+            kwargs["start_new_session"] = True
+        subprocess.Popen([GODOT_EXE, "--headless", "--path", proj, "--script", "res://agentd/agentd.gd"], **kwargs)
+        log_f.close()
+        deadline = time.time() + 25.0
+        while time.time() < deadline:
+            try:
+                s = socket.create_connection((HOST, PORT), timeout=1.0)
+                s.close()
+                if not TOKEN:
+                    TOKEN = resolve_token()
+                return
+            except OSError:
+                time.sleep(0.15)
+        raise TimeoutError(f"autostarted agentd did not listen on {HOST}:{PORT} within 25s")
+
     def _connect(self):
         if self.sock is not None:
             return
-        self.sock = socket.create_connection((HOST, PORT), timeout=10)
+        try:
+            self.sock = socket.create_connection((HOST, PORT), timeout=10)
+        except OSError:
+            if not AUTOSTART:
+                raise
+            self._autostart()
+            self.sock = socket.create_connection((HOST, PORT), timeout=10)
         self.sock.settimeout(TIMEOUT)
 
-    def call(self, method, params=None):
+    def _call_once(self, method, params):
         self._connect()
         self._id += 1
         req = {"jsonrpc": "2.0", "id": self._id, "method": method, "params": params or {}}
@@ -54,7 +121,7 @@ class Agentd:
         while b"\n" not in self.buf:
             chunk = self.sock.recv(1 << 16)
             if not chunk:
-                self.sock = None
+                self._close()
                 raise ConnectionError("agentd closed the connection")
             self.buf += chunk
         line, self.buf = self.buf.split(b"\n", 1)
@@ -62,6 +129,16 @@ class Agentd:
         if "error" in msg:
             raise RuntimeError(msg["error"].get("message", "agentd error"))
         return msg["result"]
+
+    def call(self, method, params=None):
+        try:
+            return self._call_once(method, params)
+        except (OSError, ConnectionError):
+            self._close()
+            if not AUTOSTART:
+                raise
+            self._autostart()
+            return self._call_once(method, params)
 
 
 DAEMON = Agentd()
@@ -83,6 +160,12 @@ TOOLS = [
             "properties": {
                 "scene": {"type": "string",
                           "description": "res:// path. Defaults to the project's main scene."},
+                "offset": {"type": "integer",
+                           "description": "First node index to return, 0-based."},
+                "limit": {"type": "integer",
+                          "description": "Maximum nodes to return (0 = all)."},
+                "props": {"type": "array", "items": {"type": "string"},
+                          "description": "Extra node properties to include."},
             },
         },
     },
@@ -189,6 +272,11 @@ TOOLS = [
                 "scene": {"type": "string", "description": "Optional res:// scene to run."},
                 "physics": {"type": "boolean",
                             "description": "Return body state instead of console output."},
+                "inputs": {
+                    "type": "array",
+                    "description": "Optional scripted input events: [{frame, action|key, pressed?, strength?}].",
+                    "items": {"type": "object"},
+                },
             },
         },
     },
@@ -205,6 +293,40 @@ TOOLS = [
             "required": ["action"],
         },
     },
+    {
+        "name": "godot_capture",
+        "description": "Render N frames of a scene in a real renderer process and save a PNG "
+                       "screenshot. Returns path, dimensions, byte size, and non_black_ratio.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "scene": {"type": "string", "description": "Optional res:// scene path."},
+                "out": {"type": "string", "description": "Output res:// PNG path (default res://agentd/capture.png)."},
+                "frames": {"type": "integer", "description": "Render frames before capture (default 15)."},
+                "width": {"type": "integer", "description": "Image width (default 640)."},
+                "height": {"type": "integer", "description": "Image height (default 360)."},
+                "driver": {"type": "string", "description": "Optional rendering driver override (e.g. opengl3)."},
+                "camera": {
+                    "type": "object",
+                    "description": "Optional temporary Camera3D: {pos:[x,y,z], look_at:[x,y,z], fov?:70}.",
+                },
+            },
+        },
+    },
+    {
+        "name": "godot_project",
+        "description": "Typed project.godot operations via ProjectSettings.save(). Ops: "
+                       "get_setting, set_setting, add_autoload, remove_autoload, "
+                       "add_input_action, remove_input_action.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "ops": {"type": "array", "items": {"type": "object"},
+                        "description": "Project settings ops applied in order."},
+            },
+            "required": ["ops"],
+        },
+    },
 ]
 
 VERB = {
@@ -217,6 +339,8 @@ VERB = {
     "godot_check": "check",
     "godot_run": "run",
     "godot_tx": "tx",
+    "godot_capture": "capture",
+    "godot_project": "project",
 }
 
 SCENE_PREFIX = "godot://scene/"
@@ -293,9 +417,9 @@ def scene_resources(limit=300):
         return []
     out = []
     for base, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "addons"]
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("addons", "agentd")]
         for fn in files:
-            if not fn.endswith((".tscn", ".gd")):
+            if not fn.endswith(".tscn"):
                 continue
             full = os.path.join(base, fn)
             rel = os.path.relpath(full, root).replace("\\", "/")
@@ -303,7 +427,7 @@ def scene_resources(limit=300):
                 "uri": SCENE_PREFIX + rel,
                 "name": rel,
                 "mimeType": "text/plain",
-                "description": "scene" if fn.endswith(".tscn") else "script",
+                "description": "scene",
             })
             if len(out) >= limit:
                 return out

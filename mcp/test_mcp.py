@@ -109,7 +109,8 @@ def main():
         tl = b.request("tools/list")
         names = [x["name"] for x in (tl or {}).get("result", {}).get("tools", [])]
         want = {"godot_ping", "godot_describe", "godot_query", "godot_edit", "godot_read",
-                "godot_write", "godot_check", "godot_run", "godot_tx"}
+                "godot_write", "godot_check", "godot_run", "godot_tx",
+                "godot_capture", "godot_project"}
         rec("MCP tools/list", set(names) == want, names, int((time.time() - t) * 1000))
 
         t = time.time()

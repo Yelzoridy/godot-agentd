@@ -4,8 +4,8 @@ extends SceneTree
 ## Run inside a project:
 ##   godot --headless --path <project> --script res://.agentd/agentd.gd
 ##
-## Speaks newline-delimited JSON-RPC 2.0 over TCP. Six verbs:
-##   ping  describe  query  edit  check  run  tx
+## Speaks newline-delimited JSON-RPC 2.0 over TCP. Twelve verbs:
+##   ping  describe  query  edit  check  run  read  write  tx  capture  project  shutdown
 ##
 ## Design notes:
 ## - Scenes are mutated by instantiating, editing and re-packing. Never by writing .tscn text,
@@ -24,6 +24,7 @@ var _handle_seq: int = 0
 var _tx: Array = []
 var _godot: String = ""
 var _project: String = ""
+var _port: int = PORT
 var _token: String = ""
 var _read_only: bool = false
 var _audit_path: String = "user://agentd_audit.jsonl"
@@ -43,18 +44,22 @@ func _initialize() -> void:
 		_audit_path = OS.get_environment("AGENTD_AUDIT")
 	if OS.get_environment("AGENTD_RL_MAX") != "":
 		_rl_max = maxi(int(OS.get_environment("AGENTD_RL_MAX")), 1)
+	if OS.get_environment("AGENTD_PORT") != "":
+		var env_port: int = int(OS.get_environment("AGENTD_PORT"))
+		if env_port >= 1 and env_port <= 65535:
+			_port = env_port
 	_token = _make_token()
 	# A previous run may have died before deleting its probe.
-	for stale in ["res://agentd/_scan.gd", "res://agentd/_probe.gd"]:
+	for stale in ["res://agentd/_scan.gd", "res://agentd/_probe.gd", "res://agentd/_capture.gd"]:
 		if FileAccess.file_exists(stale):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(stale))
-	var err: int = _server.listen(PORT, BIND)
+	var err: int = _server.listen(_port, BIND)
 	if err != OK:
 		print("AGENTD_FAIL listen=%d" % err)
 		quit(1)
 		return
 	print("AGENTD_READY port=%d token=%s read_only=%s engine=%s project=%s" % [
-		PORT, _token, str(_read_only), Engine.get_version_info().string, _project])
+		_port, _token, str(_read_only), Engine.get_version_info().string, _project])
 
 
 func _make_token() -> String:
@@ -193,6 +198,10 @@ func _handle_line(line: String) -> String:
 			result = _write_file(params)
 		"tx":
 			result = _tx_cmd(params)
+		"capture":
+			result = _capture(params)
+		"project":
+			result = _project_cmd(params)
 		"shutdown":
 			var r := {"ok": true}
 			_server.stop()
@@ -980,8 +989,11 @@ func _run(params: Dictionary) -> Dictionary:
 		return _fail("E_READ_ONLY", "daemon started with AGENTD_READ_ONLY=1")
 	var frames: int = int(params.get("frames", 300))
 	var scene: String = str(params.get("scene", ""))
-	if bool(params.get("physics", false)):
-		return _physics_run(scene, frames)
+	var inputs_v: Variant = params.get("inputs", [])
+	var inputs: Array = inputs_v if typeof(inputs_v) == TYPE_ARRAY else []
+	var want_physics: bool = bool(params.get("physics", false))
+	if want_physics or not inputs.is_empty():
+		return _physics_run(scene, frames, inputs, want_physics)
 	var args: Array = ["--headless", "--path", _project,
 		"--quit-after", str(frames), "--fixed-fps", "60"]
 	if scene != "":
@@ -1097,9 +1109,10 @@ func _script_compiles(path: String) -> bool:
 	return res is Script and str(res.get_instance_base_type()) != ""
 
 
-## Step the scene in a probe process and report what physics actually did. A frame count on
-## its own cannot tell you whether the player fell through the floor.
-func _physics_run(scene: String, frames: int) -> Dictionary:
+## Step the scene in a probe process and report what physics actually did (and/or inject scripted
+## input events on specific frames). A frame count on its own cannot tell you whether the player
+## fell through the floor or responded to movement input.
+func _physics_run(scene: String, frames: int, inputs: Array = [], want_physics: bool = true) -> Dictionary:
 	var target: String = scene
 	if target == "":
 		target = str(ProjectSettings.get_setting("application/run/main_scene", ""))
@@ -1107,14 +1120,17 @@ func _physics_run(scene: String, frames: int) -> Dictionary:
 		return _fail("E_ARG", "no scene given and run/main_scene is unset")
 	if not ResourceLoader.exists(target):
 		return _fail("E_LOAD", "cannot load '%s'" % target)
+	var inputs_json: String = JSON.stringify(inputs).replace("\\", "\\\\").replace("'", "\\'")
 	var probe: String = "res://agentd/_probe.gd"
 	var src: String = """
 extends SceneTree
 
 const SCENE := '%s'
 const FRAMES := %d
+const INPUTS_JSON := '%s'
 
 var _root: Node
+var _applied: int = 0
 
 
 func _initialize() -> void:
@@ -1129,17 +1145,42 @@ func _initialize() -> void:
 
 
 func _step() -> void:
+	var parsed: Variant = JSON.parse_string(INPUTS_JSON)
+	var events: Array = parsed if typeof(parsed) == TYPE_ARRAY else []
 	for i in FRAMES:
+		for ev in events:
+			if typeof(ev) == TYPE_DICTIONARY and int(ev.get('frame', -1)) == i:
+				_inject(ev)
 		await physics_frame
 	_report()
 	_root.free()
 	quit(0)
 
 
+func _inject(ev: Dictionary) -> void:
+	var pressed: bool = bool(ev.get('pressed', true))
+	if ev.has('action'):
+		var ie := InputEventAction.new()
+		ie.action = StringName(str(ev['action']))
+		ie.pressed = pressed
+		ie.strength = float(ev.get('strength', 1.0 if pressed else 0.0))
+		Input.parse_input_event(ie)
+		_applied += 1
+	elif ev.has('key'):
+		var kc: int = OS.find_keycode_from_string(str(ev['key']))
+		if kc != KEY_NONE:
+			var ke := InputEventKey.new()
+			ke.keycode = kc
+			ke.physical_keycode = kc
+			ke.pressed = pressed
+			Input.parse_input_event(ke)
+			_applied += 1
+
+
 func _report() -> void:
 	var bodies: Array = []
 	_collect(_root, _root, bodies)
-	print('AGENTD_PHYSICS ' + JSON.stringify({'ok': true, 'frames': FRAMES, 'bodies': bodies}))
+	print('AGENTD_PHYSICS ' + JSON.stringify({'ok': true, 'frames': FRAMES, 'bodies': bodies, 'inputs_applied': _applied}))
 
 
 func _collect(n: Node, root: Node, out: Array) -> void:
@@ -1159,7 +1200,7 @@ func _collect(n: Node, root: Node, out: Array) -> void:
 
 func _v(x: Vector3) -> Array:
 	return [x.x, x.y, x.z]
-""" % [target, frames]
+""" % [target, frames, inputs_json]
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://agentd"))
 	var fa: FileAccess = FileAccess.open(probe, FileAccess.WRITE)
 	if fa == null:
@@ -1174,9 +1215,163 @@ func _v(x: Vector3) -> Array:
 
 	var report: Dictionary = {}
 	var errors: Array = []
+	var warnings: Array = []
+	var teardown: Array = []
+	var printed: Array = []
 	for ln in "\n".join(out).split("\n"):
 		var s: String = str(ln).replace("\r", "").strip_edges()
+		if s == "" or s.begins_with("Godot Engine v") or s.begins_with("Vulkan ") \
+				or s.begins_with("OpenGL API") or s.begins_with("Using Device"):
+			continue
 		if s.begins_with("AGENTD_PHYSICS "):
+			var parsed: Variant = JSON.parse_string(s.substr(15))
+			if typeof(parsed) == TYPE_DICTIONARY:
+				report = parsed
+		elif s.find("ObjectDB instances were leaked") >= 0 \
+				or s.find("resources still in use at exit") >= 0:
+			teardown.append(s)
+		elif s.find("SCRIPT ERROR") >= 0 or s.begins_with("ERROR") or s.find("ERROR:") >= 0:
+			errors.append(s)
+		elif s.begins_with("WARNING"):
+			warnings.append(s)
+		elif printed.size() < 20:
+			printed.append(s)
+	if report.is_empty():
+		return {"ok": false, "code": "E_PROBE", "exit_code": code,
+			"errors": errors.slice(0, 6), "output": "probe produced no report"}
+	if want_physics:
+		var res_p: Dictionary = {"ok": bool(report.get("ok", false)), "frames": frames,
+			"scene": target, "exit_code": code, "bodies": report.get("bodies", []),
+			"errors": errors.slice(0, 6)}
+		if not inputs.is_empty():
+			res_p["inputs_applied"] = int(report.get("inputs_applied", 0))
+			res_p["output"] = printed
+		return res_p
+	return {"ok": code == 0 and errors.is_empty() and bool(report.get("ok", false)),
+		"exit_code": code, "frames": frames, "scene": target,
+		"inputs_applied": int(report.get("inputs_applied", 0)),
+		"errors": errors.slice(0, 6), "warnings": warnings.slice(0, 3),
+		"teardown": teardown.slice(0, 4), "output": printed}
+
+
+## Render N frames of a scene in a real renderer process (not --headless dummy) and save a PNG.
+## Returns path, dimensions, byte size, and non_black_ratio so text-only callers can detect a black frame.
+func _capture(params: Dictionary) -> Dictionary:
+	if _read_only:
+		return _fail("E_READ_ONLY", "daemon started with AGENTD_READ_ONLY=1")
+	var target: String = str(params.get("scene", ""))
+	if target == "":
+		target = str(ProjectSettings.get_setting("application/run/main_scene", ""))
+	if target == "":
+		return _fail("E_ARG", "no scene given and run/main_scene is unset")
+	if not target.begins_with("res://") or target.find("..") >= 0:
+		return _fail("E_PATH", "scene must be a clean res:// path")
+	if not ResourceLoader.exists(target):
+		return _fail("E_LOAD", "cannot load '%s'" % target)
+	var out_path: String = str(params.get("out", "res://agentd/capture.png"))
+	if not out_path.begins_with("res://") or out_path.find("..") >= 0:
+		return _fail("E_PATH", "out must be a clean res:// path")
+	var frames: int = clampi(int(params.get("frames", 15)), 1, 300)
+	var width: int = clampi(int(params.get("width", 640)), 64, 1920)
+	var height: int = clampi(int(params.get("height", 360)), 64, 1920)
+	var cam_v: Variant = params.get("camera", {})
+	var cam: Dictionary = cam_v if typeof(cam_v) == TYPE_DICTIONARY else {}
+	var cam_json: String = JSON.stringify(cam).replace("\\", "\\\\").replace("'", "\\'")
+	var out_abs: String = ProjectSettings.globalize_path(out_path)
+	DirAccess.make_dir_recursive_absolute(out_abs.get_base_dir())
+
+	var probe: String = "res://agentd/_capture.gd"
+	var src: String = """
+extends SceneTree
+
+const SCENE := '%s'
+const OUT_ABS := '%s'
+const FRAMES := %d
+const CAM_JSON := '%s'
+
+var _root: Node
+
+
+func _initialize() -> void:
+	var ps: PackedScene = load(SCENE)
+	if ps == null:
+		print('AGENTD_CAPTURE ' + JSON.stringify({'ok': false, 'error': 'cannot load scene'}))
+		quit(0)
+		return
+	_root = ps.instantiate()
+	get_root().add_child(_root)
+	var cam_cfg: Variant = JSON.parse_string(CAM_JSON)
+	if typeof(cam_cfg) == TYPE_DICTIONARY and not (cam_cfg as Dictionary).is_empty():
+		var c := Camera3D.new()
+		c.fov = float(cam_cfg.get('fov', 70.0))
+		get_root().add_child(c)
+		var pos_a: Variant = cam_cfg.get('pos', [0, 2, 5])
+		var pos := Vector3(float(pos_a[0]), float(pos_a[1]), float(pos_a[2])) if typeof(pos_a) == TYPE_ARRAY and pos_a.size() >= 3 else Vector3(0, 2, 5)
+		c.global_position = pos
+		var look_a: Variant = cam_cfg.get('look_at', [0, 0, 0])
+		if typeof(look_a) == TYPE_ARRAY and look_a.size() >= 3:
+			var tgt := Vector3(float(look_a[0]), float(look_a[1]), float(look_a[2]))
+			if tgt.distance_to(pos) > 0.001:
+				c.look_at(tgt, Vector3.UP)
+		c.current = true
+	_go()
+
+
+func _go() -> void:
+	for i in FRAMES:
+		await process_frame
+	var tex: ViewportTexture = get_root().get_texture()
+	if tex == null:
+		print('AGENTD_CAPTURE ' + JSON.stringify({'ok': false, 'error': 'no viewport texture'}))
+		quit(0)
+		return
+	var img: Image = tex.get_image()
+	if img == null or img.is_empty():
+		print('AGENTD_CAPTURE ' + JSON.stringify({'ok': false, 'error': 'empty image'}))
+		quit(0)
+		return
+	var err: int = img.save_png(OUT_ABS)
+	if err != OK:
+		print('AGENTD_CAPTURE ' + JSON.stringify({'ok': false, 'error': 'save_png failed: ' + str(err)}))
+		quit(0)
+		return
+	var w: int = img.get_width()
+	var h: int = img.get_height()
+	var non_black: int = 0
+	var total: int = 0
+	for gx in 16:
+		for gy in 16:
+			var col: Color = img.get_pixel(mini(int((gx + 0.5) * w / 16.0), w - 1), mini(int((gy + 0.5) * h / 16.0), h - 1))
+			total += 1
+			if col.r > 0.01 or col.g > 0.01 or col.b > 0.01:
+				non_black += 1
+	var ratio: float = float(non_black) / float(maxi(total, 1))
+	print('AGENTD_CAPTURE ' + JSON.stringify({'ok': true, 'width': w, 'height': h, 'non_black_ratio': snappedf(ratio, 0.001)}))
+	_root.free()
+	quit(0)
+""" % [target, out_abs.replace("\\", "/"), frames, cam_json]
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://agentd"))
+	var fa: FileAccess = FileAccess.open(probe, FileAccess.WRITE)
+	if fa == null:
+		return _fail("E_IO", "cannot write capture probe")
+	fa.store_string(src)
+	fa.close()
+
+	var args: Array = ["--path", _project, "--windowed", "--resolution",
+		"%dx%d" % [width, height], "--script", probe]
+	var driver: String = str(params.get("driver", ""))
+	if driver != "":
+		args.append("--rendering-driver")
+		args.append(driver)
+	var out: Array = []
+	var code: int = OS.execute(_godot, args, out, true)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(probe))
+
+	var report: Dictionary = {}
+	var errors: Array = []
+	for ln in "\n".join(out).split("\n"):
+		var s: String = str(ln).replace("\r", "").strip_edges()
+		if s.begins_with("AGENTD_CAPTURE "):
 			var parsed: Variant = JSON.parse_string(s.substr(15))
 			if typeof(parsed) == TYPE_DICTIONARY:
 				report = parsed
@@ -1184,10 +1379,101 @@ func _v(x: Vector3) -> Array:
 			errors.append(s)
 	if report.is_empty():
 		return {"ok": false, "code": "E_PROBE", "exit_code": code,
-			"errors": errors.slice(0, 6), "output": "probe produced no report"}
-	return {"ok": bool(report.get("ok", false)), "frames": frames, "scene": target,
-		"exit_code": code, "bodies": report.get("bodies", []),
-		"errors": errors.slice(0, 6)}
+			"errors": errors.slice(0, 6), "output": "capture produced no report"}
+	if not bool(report.get("ok", false)):
+		return {"ok": false, "code": "E_IO", "error": str(report.get("error", "capture failed")),
+			"exit_code": code, "errors": errors.slice(0, 6)}
+	var size_bytes: int = FileAccess.get_file_as_bytes(out_path).size() if FileAccess.file_exists(out_path) else 0
+	var res_c: Dictionary = {"ok": true, "scene": target, "path": out_path, "abs_path": out_abs,
+		"width": int(report.get("width", width)), "height": int(report.get("height", height)),
+		"frames": frames, "non_black_ratio": float(report.get("non_black_ratio", 0.0)),
+		"bytes": size_bytes}
+	_audit("capture", {"scene": target, "out": out_path, "frames": frames},
+		{"ok": true, "bytes": size_bytes, "non_black_ratio": res_c["non_black_ratio"]})
+	return res_c
+
+
+## Typed project.godot operations (settings, autoloads, input actions) via ProjectSettings.save().
+func _project_cmd(params: Dictionary) -> Dictionary:
+	var ops_v: Variant = params.get("ops", [])
+	if typeof(ops_v) != TYPE_ARRAY or (ops_v as Array).is_empty():
+		return _fail("E_ARG", "project requires non-empty ops array")
+	var ops: Array = ops_v
+	var mutating := false
+	for op_v in ops:
+		if typeof(op_v) != TYPE_DICTIONARY:
+			return _fail("E_ARG", "each op must be an object")
+		if str((op_v as Dictionary).get("op", "")) != "get_setting":
+			mutating = true
+	if mutating and _read_only:
+		return _fail("E_READ_ONLY", "daemon started with AGENTD_READ_ONLY=1")
+
+	var applied: Array = []
+	for op_v in ops:
+		var op: Dictionary = op_v
+		var kind: String = str(op.get("op", ""))
+		match kind:
+			"get_setting":
+				var key: String = str(op.get("key", ""))
+				if key == "":
+					return _fail("E_ARG", "get_setting requires key")
+				var has_key: bool = ProjectSettings.has_setting(key)
+				applied.append({"ok": true, "op": kind, "key": key, "exists": has_key,
+					"value": ProjectSettings.get_setting(key) if has_key else null})
+			"set_setting":
+				var key: String = str(op.get("key", ""))
+				if key == "" or not op.has("value"):
+					return _fail("E_ARG", "set_setting requires key and value")
+				ProjectSettings.set_setting(key, op["value"])
+				applied.append({"ok": true, "op": kind, "key": key})
+			"add_autoload":
+				var aname: String = str(op.get("name", ""))
+				var apath: String = str(op.get("path", ""))
+				var singleton: bool = bool(op.get("singleton", true))
+				if aname == "" or not apath.begins_with("res://") or apath.find("..") >= 0:
+					return _fail("E_PATH", "add_autoload requires name and clean res:// path")
+				var val: String = ("*" if singleton else "") + apath
+				ProjectSettings.set_setting("autoload/" + aname, val)
+				applied.append({"ok": true, "op": kind, "name": aname, "value": val})
+			"remove_autoload":
+				var aname: String = str(op.get("name", ""))
+				if aname == "":
+					return _fail("E_ARG", "remove_autoload requires name")
+				ProjectSettings.set_setting("autoload/" + aname, null)
+				applied.append({"ok": true, "op": kind, "name": aname})
+			"add_input_action":
+				var aname: String = str(op.get("name", ""))
+				var keys_v: Variant = op.get("keys", [])
+				var dz: float = float(op.get("deadzone", 0.5))
+				if aname == "" or typeof(keys_v) != TYPE_ARRAY:
+					return _fail("E_ARG", "add_input_action requires name and keys array")
+				var events: Array = []
+				for k in (keys_v as Array):
+					var ks: String = str(k)
+					var kc: int = OS.find_keycode_from_string(ks)
+					if kc == KEY_NONE:
+						return _fail("E_ARG", "unknown key '%s'" % ks)
+					var ke := InputEventKey.new()
+					ke.physical_keycode = kc
+					ke.keycode = kc
+					events.append(ke)
+				ProjectSettings.set_setting("input/" + aname, {"deadzone": dz, "events": events})
+				applied.append({"ok": true, "op": kind, "name": aname, "keys": (keys_v as Array).size()})
+			"remove_input_action":
+				var aname: String = str(op.get("name", ""))
+				if aname == "":
+					return _fail("E_ARG", "remove_input_action requires name")
+				ProjectSettings.set_setting("input/" + aname, null)
+				applied.append({"ok": true, "op": kind, "name": aname})
+			_:
+				return _fail("E_OP", "unknown project op '%s'" % kind)
+
+	if mutating:
+		var err: int = ProjectSettings.save()
+		if err != OK:
+			return _fail("E_SAVE", "ProjectSettings.save() failed: %d" % err)
+		_audit("project", {"ops": ops.size()}, {"ok": true, "applied": applied.size()})
+	return {"ok": true, "saved": mutating, "applied": applied}
 
 
 func _tx_cmd(params: Dictionary) -> Dictionary:
