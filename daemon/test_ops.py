@@ -209,6 +209,18 @@ def main():
             {"op": "instance_node", "parent": ".", "scene": "res://nope.tscn"}]})
         rec("error carries E_LOAD", r.get("code") == "E_LOAD", r.get("code"))
 
+        # ---- rollback reports what it actually touched
+        t = time.time()
+        c.call("tx", {"action": "checkpoint", "tag": "compare"})
+        c.call("edit", {"scene": "res://scenes/main.tscn", "ops": [
+            {"op": "add_node", "parent": ".", "type": "Node3D", "name": "Touched"}]})
+        rb = c.call("tx", {"action": "rollback"})
+        rec("rollback restores only changed files",
+            rb.get("ok") is True and rb.get("restored") == 1 and rb.get("unchanged", 0) >= 1
+            and any("main.tscn" in str(f) for f in rb.get("files", [])),
+            {"restored": rb.get("restored"), "unchanged": rb.get("unchanged"),
+             "files": rb.get("files")}, int((time.time() - t) * 1000))
+
         # ---- audit log: real file, real entries
         audit_file = AUDIT
         lines = [json.loads(x) for x in audit_file.read_text(encoding="utf-8").splitlines()

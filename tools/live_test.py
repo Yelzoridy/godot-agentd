@@ -122,7 +122,8 @@ def main():
             {"op": "remove_node", "node": "LiveMarker"}]},
             show=lambda r: f"diff={len(r.get('diff', []))}")
         call("rollback", "tx", {"action": "rollback"},
-             show=lambda r: f"restored {r.get('restored')} files")
+             show=lambda r: (f"restored {r.get('restored')}, unchanged {r.get('unchanged')}"
+                             " (the add+remove left the file byte-identical)"))
 
         print("\n--- errors, deliberately ---")
         call("edit: node that isn't there", "edit", {"scene": "res://scenes/main.tscn", "ops": [

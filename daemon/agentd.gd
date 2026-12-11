@@ -1187,14 +1187,23 @@ func _tx_cmd(params: Dictionary) -> Dictionary:
 				return {"ok": false, "error": "no checkpoint to roll back to"}
 			var cp: Dictionary = _tx.pop_back()
 			var restored: int = 0
+			var unchanged: int = 0
+			var changed: Array = []
 			for path in cp["files"].keys():
+				var want: PackedByteArray = cp["files"][path]
+				# Rewriting files that never changed churns mtimes for no reason and hides what the
+				# rollback actually touched, so compare first and report both counts.
+				if FileAccess.get_file_as_bytes(str(path)) == want:
+					unchanged += 1
+					continue
 				var fa := FileAccess.open(str(path), FileAccess.WRITE)
 				if fa != null:
-					fa.store_buffer(cp["files"][path])
+					fa.store_buffer(want)
 					fa.close()
 					restored += 1
-			return {"ok": true, "tag": cp["tag"], "restored": restored,
-				"checkpoints": _tx.size()}
+					changed.append(str(path))
+			return {"ok": true, "tag": cp["tag"], "restored": restored, "unchanged": unchanged,
+				"files": changed.slice(0, 20), "checkpoints": _tx.size()}
 		"list":
 			var tags: Array = []
 			for c in _tx:

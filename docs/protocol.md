@@ -286,8 +286,13 @@ pops the last checkpoint and writes the bytes back.
 
 ```json
 {"ok": true, "tag": "before", "files": 3, "checkpoints": 1}
-{"ok": true, "tag": "before", "restored": 3, "checkpoints": 0}
+{"ok": true, "tag": "before", "restored": 1, "unchanged": 2,
+ "files": ["res://scenes/main.tscn"], "checkpoints": 0}
 ```
+
+`restored` counts the files actually rewritten. Files whose bytes match the snapshot are left
+alone and counted in `unchanged`, so a rollback after a one-file edit touches one file, not the
+whole project.
 
 Snapshots live in memory and die with the daemon.
 
@@ -298,6 +303,16 @@ Stops the server and quits. Responds `{"ok": true}` first.
 ---
 
 ## Error codes
+
+There are **two channels** and a client has to handle both:
+
+- **Transport faults** come back as JSON-RPC `error` (unknown method, bad JSON, bad token, rate
+  limit, oversized line).
+- **Operation faults** come back as a normal result with `ok: false`, a machine `code` and a human
+  `error` message.
+
+So `unknown method` and `unknown op` look different: the first is `-32601`, the second is
+`{"ok": false, "code": "E_OP"}`. That is inherited from JSON-RPC, not a design choice.
 
 Transport errors use JSON-RPC codes:
 

@@ -277,12 +277,12 @@ PASS
 
 ## Checks
 
-119 assertions, all passing on the configuration above:
+120 assertions, all passing on the configuration above:
 
 | Suite | Checks |
 |---|---|
 `daemon/test_agentd.py` | 16 |
-`daemon/test_ops.py` | 19 |
+`daemon/test_ops.py` | 20 |
 `daemon/test_features.py` | 24 |
 `daemon/test_robustness.py` | 19 |
 `mcp/test_mcp.py` | 16 |
