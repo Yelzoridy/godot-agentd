@@ -128,9 +128,14 @@ if m:
     claimed = int(m.group(1))
     notes.append(f"README claims {claimed} assertions")
 
-m = re.search(r"(\d+) suites", readme + roadmap)
-if m:
-    notes.append(f"suites claimed: {m.group(1)}")
+suite_list = re.findall(r'\("([a-z]+)", "[^"]+", (?:True|False)\)', read("..github/run_suites.py".replace("..", ".")))
+suite_count = len(suite_list)
+for doc_name, text in (("README.md", readme), ("ROADMAP.md", roadmap)):
+    for n in re.findall(r"(\d+) suites", text):
+        if int(n) != suite_count:
+            fails.append(f"{doc_name}: says '{n} suites' but run_suites.py has {suite_count}")
+        else:
+            notes.append(f"{doc_name}: '{n} suites' matches run_suites.py ({suite_count})")
 
 # op count spelled as digits anywhere
 for doc, text in (("README.md", readme), ("docs/protocol.md", protocol)):

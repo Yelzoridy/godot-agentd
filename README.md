@@ -40,8 +40,9 @@ It is *not* efficient everywhere:
   `--check-only` by 4x on a 4-script demo and ~10x on a 10-script one, but it is not instant.
 - For one or two calls, the command line is faster than starting a daemon.
 
-What it costs to be that fast: one Godot process stays open holding your project, **one project at
-a time**, and `run` freezes the session while the game plays. Time is the only thing measured here;
+What it costs to be that fast: one Godot process stays open holding your project (~**133 MB**
+resident, measured), **one project at a time**, and `run` freezes the session while the game plays -
+a second client's `ping` waited **0.9 s** during a 300-frame run. Time is the only thing measured here;
 memory and idle CPU are not.
 
 ### Per call, on a small synthetic project
@@ -276,12 +277,12 @@ PASS
 
 ## Checks
 
-118 assertions, all passing on the configuration above:
+119 assertions, all passing on the configuration above:
 
 | Suite | Checks |
 |---|---|
 `daemon/test_agentd.py` | 16 |
-`daemon/test_ops.py` | 18 |
+`daemon/test_ops.py` | 19 |
 `daemon/test_features.py` | 24 |
 `daemon/test_robustness.py` | 19 |
 `mcp/test_mcp.py` | 16 |

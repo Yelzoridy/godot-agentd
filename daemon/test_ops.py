@@ -199,6 +199,9 @@ def main():
         r = c.call("edit", {"scene": "res://scenes/main.tscn", "ops": [
             {"op": "set_prop", "node": "Nope", "props": {"x": 1}}]})
         rec("error carries E_NO_NODE", r.get("code") == "E_NO_NODE", r.get("code"))
+        # A client reading result["error"] should get the reason, not None.
+        rec("edit failure explains itself", "Nope" in str(r.get("error", "")),
+            {"error": r.get("error")})
         r = c.call("edit", {"scene": "res://scenes/main.tscn", "ops": [
             {"op": "set_prop", "node": ".", "props": {"not_a_prop": 1}}]})
         rec("error carries E_PROP", r.get("code") == "E_PROP", r.get("code"))

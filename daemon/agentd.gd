@@ -392,8 +392,10 @@ func _edit(params: Dictionary) -> Dictionary:
 			root.free()
 			_audit("edit", {"scene": scene, "ops": ops.size()}, {"ok": false,
 				"code": r.get("code"), "error": r.get("error")})
+			# `error` is mirrored at the top level: every other verb reports one, and a client
+			# reading result["error"] should not have to reach into failed_at to find the reason.
 			return {"ok": false, "code": r.get("code", "E_UNKNOWN"),
-				"failed_at": r, "applied": applied}
+				"error": r.get("error", ""), "failed_at": r, "applied": applied}
 	var after: Dictionary = _fingerprint(root)
 	var diff: Array = _diff(before, after)
 	var target: String = save_as if save_as != "" else scene
