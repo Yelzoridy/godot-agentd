@@ -1,0 +1,812 @@
+{
+  "measured_on": {
+    "date": "2026-12-10",
+    "machine": "Windows 11, 16 logical cores, 31.5 GB RAM",
+    "engine": "Godot 4.7.2-stable (official), headless",
+    "python": "3.13"
+  },
+  "how_to_update": [
+    "re-measure with the command in the doc",
+    "edit the doc",
+    "run: python tools/numbers.py --build",
+    "run: python tools/numbers.py --check   and   python tools/fact_check.py"
+  ],
+  "registry": {
+    "0.9 s": {
+      "kind": "current",
+      "where": [
+        "README.md"
+      ]
+    },
+    "0.94x": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "1.0x": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "ROADMAP.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1 s": {
+      "kind": "current",
+      "where": [
+        "ROADMAP.md"
+      ]
+    },
+    "1.09 s": {
+      "kind": "retired",
+      "where": [
+        "ROADMAP.md"
+      ],
+      "why": "old check figure; now 1,088-1,240 ms"
+    },
+    "1.1 s": {
+      "kind": "current",
+      "where": [
+        "ROADMAP.md",
+        "docs/architecture.md",
+        "docs/benchmarks.md",
+        "docs/protocol.md"
+      ]
+    },
+    "1.2 s": {
+      "kind": "current",
+      "where": [
+        "README.md"
+      ]
+    },
+    "1.3 s": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1.4 s": {
+      "kind": "retired",
+      "where": [
+        "ROADMAP.md",
+        "docs/protocol.md"
+      ],
+      "why": "old per-file check figure; now 1,134-1,168 ms"
+    },
+    "2 MB": {
+      "kind": "current",
+      "where": [
+        "ROADMAP.md"
+      ]
+    },
+    "2.5 s": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "3x": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "3.5 s": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "4x": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "5 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "6 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "6.9 ms": {
+      "kind": "retired",
+      "where": [
+        "ROADMAP.md"
+      ],
+      "why": "round-trip before the client was re-measured; now 6-7 ms"
+    },
+    "7 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/architecture.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "8 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "10x": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "13 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "14 ms": {
+      "kind": "current",
+      "where": [
+        "docs/architecture.md"
+      ]
+    },
+    "16 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "17 ms": {
+      "kind": "current",
+      "where": [
+        "docs/architecture.md"
+      ]
+    },
+    "18 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "21 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "23 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "ROADMAP.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "24x": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "ROADMAP.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "24 KB": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "25x": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "25 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "31.5 GB": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "36 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "37 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "40 MB": {
+      "kind": "current",
+      "where": [
+        "ROADMAP.md"
+      ]
+    },
+    "59 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "65.09 MB": {
+      "kind": "current",
+      "where": [
+        "ROADMAP.md",
+        "docs/architecture.md"
+      ]
+    },
+    "68 KB": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "77 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "90x": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "97 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "100 ms": {
+      "kind": "current",
+      "where": [
+        "README.md"
+      ]
+    },
+    "107 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "119 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "120 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "133 MB": {
+      "kind": "current",
+      "where": [
+        "README.md"
+      ]
+    },
+    "155x": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "158 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "159 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "163 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "164 ms": {
+      "kind": "retired",
+      "where": [
+        "ROADMAP.md"
+      ],
+      "why": "check on a demo, measured on a toy project and generalised - real value is 1,092 ms"
+    },
+    "165 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "ROADMAP.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "165 KB": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "166 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "167 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "168 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "169 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "170 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "ROADMAP.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "172.48 MB": {
+      "kind": "current",
+      "where": [
+        "docs/architecture.md"
+      ]
+    },
+    "172.5 MB": {
+      "kind": "current",
+      "where": [
+        "ROADMAP.md"
+      ]
+    },
+    "200x": {
+      "kind": "current",
+      "where": [
+        "ROADMAP.md"
+      ]
+    },
+    "204 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "210x": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "256 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "265 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "320 ms": {
+      "kind": "current",
+      "where": [
+        "docs/architecture.md"
+      ]
+    },
+    "321 ms": {
+      "kind": "current",
+      "where": [
+        "docs/architecture.md"
+      ]
+    },
+    "340 MB": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "350 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "ROADMAP.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "356 ms": {
+      "kind": "current",
+      "where": [
+        "ROADMAP.md"
+      ]
+    },
+    "415 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "449 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "457 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "509 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "524 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,010 ms": {
+      "kind": "retired",
+      "where": [
+        "ROADMAP.md"
+      ],
+      "why": "editor boot measured with --quit-after 0, which never exits"
+    },
+    "1,083 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,091 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,092 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/architecture.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,100 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,122 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,123 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,130 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "ROADMAP.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,134 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "ROADMAP.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,150 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,168 ms": {
+      "kind": "current",
+      "where": [
+        "docs/architecture.md"
+      ]
+    },
+    "1183 ms": {
+      "kind": "current",
+      "where": [
+        "README.md"
+      ]
+    },
+    "1,188 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,189 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/architecture.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,190 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,197 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,218 ms": {
+      "kind": "current",
+      "where": [
+        "docs/architecture.md"
+      ]
+    },
+    "1,250 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,260 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,268 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,276 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/architecture.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,306 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,313 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,325 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,326 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,347 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,349 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,350 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,369 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,385 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,461 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,483 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,537 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,558 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "1,655 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "3,190 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "3,354 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "3,562 ms": {
+      "kind": "retired",
+      "where": [
+        "ROADMAP.md"
+      ],
+      "why": "cold-start run on a heavier project, not reproducible"
+    },
+    "4,536 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    },
+    "4,660 ms": {
+      "kind": "current",
+      "where": [
+        "README.md",
+        "docs/benchmarks.md"
+      ]
+    },
+    "11,340 ms": {
+      "kind": "current",
+      "where": [
+        "docs/benchmarks.md"
+      ]
+    }
+  }
+}

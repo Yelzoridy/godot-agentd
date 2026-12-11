@@ -166,9 +166,9 @@ for line in arch.splitlines():
 if "1,010 ms" in arch:
     notes.append("architecture.md still cites 1,010 ms boot - measured with a flag that hangs")
 
-for doc, text in (("README.md", readme), ("docs/benchmarks.md", read("docs/benchmarks.md"))):
-    if "164 ms" in text:
-        fails.append(f"{doc}: still contains the retracted 164 ms check figure")
+# Retired figures are tracked by tools/numbers.py, which knows they may only appear where the
+# docs explain that they were wrong. Re-checking them here duplicated that logic and produced a
+# false positive on the very paragraph that documents the retirement.
 
 # ---------------------------------------------------------------- links
 urls = set()

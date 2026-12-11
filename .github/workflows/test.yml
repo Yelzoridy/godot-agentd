@@ -6,6 +6,22 @@ on:
   workflow_dispatch:
 
 jobs:
+  docs:
+    name: docs do not drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Every cited number is registered
+        run: python tools/numbers.py --check
+
+      - name: Counts, error codes and links match the code
+        run: python tools/fact_check.py
+
   suites:
     name: ${{ matrix.os }} / godot ${{ matrix.godot }}
     runs-on: ${{ matrix.os }}

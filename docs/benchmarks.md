@@ -154,6 +154,20 @@ larger, not smaller.
   over-stated the difference. The table above is the honest version.
 - **Do not:** treat these as universal. This is one machine, one engine build, headless.
 
+## Keeping these numbers honest
+
+Every time, size and multiplier in these docs is registered in
+[`benchmarks/results.json`](../benchmarks/results.json) - 117 figures, each marked `current` or
+`retired` with the reason. `python tools/numbers.py --check` fails if a doc cites a figure that is
+not registered, and `python tools/fact_check.py` fails if a count, error code, version or link
+disagrees with the code. Both run in CI before the engine suites.
+
+To change a number: re-measure with the command below, edit the doc, then run
+`python tools/numbers.py --build` to re-register and `--check` to confirm.
+
+Figures marked `retired` are quoted only where the docs explain that they were wrong. That is how
+`164 ms` and `1,010 ms` survive in the text without being mistaken for current values.
+
 ## Reproduce
 
 ```bat
